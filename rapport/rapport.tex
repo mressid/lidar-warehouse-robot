@@ -118,10 +118,13 @@ dirige vers chacun d'eux et contourne les obstacles, parmi lesquels deux ouvrier
 en mouvement. La simulation est réalisée avec Gazebo, la communication avec ROS~2, et la logique
 du robot est écrite en langage C avec la bibliothèque \texttt{rclc}. Lors d'un essai de huit
 minutes de temps simulé, le robot a parcouru 148~m sans aucun contact et a signalé quinze objets
-atteints, tous situés sur des éléments fixes réels du décor.
+atteints, tous situés sur des éléments fixes réels du décor. Le robot sait aussi construire la
+carte de l'entrepôt par SLAM, avec une erreur de position moyenne de 2~cm sur 70~m, l'explorer
+de façon autonome, et jouer à un jeu où il collecte des points en évitant des murs mobiles et des
+piétons.
 
 \medskip\noindent\textbf{Mots-clés :} robotique mobile, ROS~2, Gazebo, LiDAR, évitement
-d'obstacles, langage C, rclc, simulation.
+d'obstacles, SLAM, cartographie, exploration, langage C, rclc, simulation.
 
 \bigskip
 \noindent{\Large\bfseries\color{iset} Abstract}\par\medskip
@@ -130,10 +133,12 @@ has a differential drive and a 2D LiDAR. It detects free-standing objects, drive
 them and steers around obstacles, including two walking workers and a moving cart. The
 simulation runs in Gazebo, communication relies on ROS~2, and the robot logic is written in C
 with the \texttt{rclc} library. In an eight-minute simulated test the robot drove 148~m without
-any contact and reported fifteen reached objects, all located on real static elements.
+any contact and reported fifteen reached objects, all located on real static elements. The robot
+can also map the warehouse with SLAM, with a mean position error of 2~cm over 70~m, explore it
+autonomously, and play a game in which it collects points while avoiding moving walls and people.
 
 \medskip\noindent\textbf{Keywords:} mobile robotics, ROS~2, Gazebo, LiDAR, obstacle avoidance,
-C language, rclc, simulation.
+SLAM, mapping, exploration, C language, rclc, simulation.
 
 \tableofcontents
 \listoffigures
@@ -236,6 +241,7 @@ entrepôt ?
   \item Modéliser un robot à entraînement différentiel portant un LiDAR.
   \item Établir la communication entre Gazebo et ROS~2.
   \item Programmer en C la détection des objets, la navigation vers ceux-ci et l'évitement.
+  \item Cartographier l'entrepôt par SLAM et l'explorer de façon autonome.
   \item Évaluer le système par des mesures objectives.
 \end{enumerate}
 
@@ -253,7 +259,10 @@ BF2 & distinguer les objets fixes des éléments en mouvement ;\\
 BF3 & conduire le robot jusqu'à chaque objet détecté et le signaler ;\\
 BF4 & éviter les obstacles pendant le déplacement ;\\
 BF5 & explorer l'entrepôt lorsqu'aucun objet n'est visible ;\\
-BF6 & proposer des modes de fonctionnement : recherche, évitement seul, conduite manuelle.\\
+BF6 & construire la carte de l'entrepôt et corriger la position du robot (SLAM) ;\\
+BF7 & explorer seul les zones inconnues de cette carte ;\\
+BF8 & atteindre des points aléatoires parmi des murs et des piétons mobiles (jeu) ;\\
+BF9 & proposer des modes : recherche, exploration, jeu, évitement seul, conduite manuelle.\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -274,7 +283,8 @@ Nous avons procédé par itérations courtes, chacune terminée par un essai en 
   \item évitement d'obstacles simple ;
   \item entrepôt détaillé avec obstacles mobiles ;
   \item recherche et approche des objets ;
-  \item mesures, correction des défauts et documentation.
+  \item mesures, correction des défauts et documentation ;
+  \item cartographie par SLAM, exploration autonome et mode jeu.
 \end{enumerate}
 
 \section{Conclusion}
@@ -339,6 +349,32 @@ microcontrôleurs avec micro-ROS, ce qui facilite un éventuel portage sur du ma
 contrepartie, la gestion de la mémoire et le nettoyage des ressources sont à la charge du
 programmeur.
 
+\section{Localisation et cartographie simultanées (SLAM)}
+\label{sec:slam}
+L'odométrie n'observe que les roues : chaque glissement y ajoute une erreur qui n'est jamais
+corrigée. Le SLAM \cite{thrun} estime en même temps la carte et la position du robot dans cette
+carte. Avec un LiDAR 2D, il procède en trois étapes :
+\begin{enumerate}
+  \item \textbf{Recalage de balayage :} à partir de la position donnée par l'odométrie, on cherche
+        la pose $\mathbf{x}=(X,Y,\psi)$ qui superpose le mieux les points $\mathbf{p}_i$ du nouveau
+        balayage à la carte $M$ déjà construite :
+        \begin{equation}
+          \mathbf{x}^{\star} = \arg\max_{\mathbf{x}} \sum_i
+          M\big(\mathbf{t} + R(\psi)\,\mathbf{p}_i\big), \qquad \mathbf{t}=(X,Y).
+        \end{equation}
+  \item \textbf{Graphe de poses :} les poses retenues sont les nœuds d'un graphe, les déplacements
+        mesurés $\mathbf{z}_{ij}$ en sont les arêtes. On ajuste toutes les poses ensemble :
+        \begin{equation}
+          \min_{\mathbf{x}_1,\dots,\mathbf{x}_n} \sum_{(i,j)}
+          \mathbf{e}_{ij}^{\mathsf T}\,\Omega_{ij}\,\mathbf{e}_{ij}, \qquad
+          \mathbf{e}_{ij} = (\mathbf{x}_j \ominus \mathbf{x}_i) - \mathbf{z}_{ij}.
+        \end{equation}
+  \item \textbf{Fermeture de boucle :} lorsqu'un lieu déjà vu est reconnu, une arête est ajoutée et
+        l'erreur accumulée est répartie sur tout le trajet.
+\end{enumerate}
+La carte obtenue est une \emph{grille d'occupation} : chaque cellule est libre, occupée ou
+inconnue.
+
 \section{Choix techniques}
 \begin{table}[H]
 \centering
@@ -352,6 +388,8 @@ Intergiciel  & ROS~2 Lyrical      & standard de fait en robotique\\
 Simulateur   & Gazebo Sim 10      & intégration native avec ROS~2\\
 Langage      & C avec \texttt{rclc} & exigence du projet, proche de l'embarqué\\
 Capteur      & LiDAR 2D simulé    & mesure de distance sur $360^{\circ}$\\
+Cartographie & SLAM Toolbox \cite{slam} & paquet de référence pour ROS~2, avec fermeture de boucle\\
+Visualisation & RViz 2            & affichage de la carte, du balayage et du trajet\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -405,6 +443,9 @@ communiquent qu'à travers le pont.
 \topic{/tf}         & \texttt{tf2\_msgs/TFMessage}   & repères du robot\\
 \topic{/clock}      & \texttt{rosgraph\_msgs/Clock}  & temps de simulation\\
 \topic{/worker\_1/cmd\_vel} & \texttt{geometry\_msgs/Twist} & vitesse d'un élément mobile\\
+\topic{/map}        & \texttt{nav\_msgs/OccupancyGrid} & carte construite par le SLAM\\
+\topic{/explorer/path} & \texttt{nav\_msgs/Path}     & trajet prévu, affiché dans RViz\\
+\topic{/game/goal}  & \texttt{geometry\_msgs/Point}  & point à atteindre dans le jeu\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -530,6 +571,72 @@ mémorisées sur une grille de cellules de 1~m. La figure~\ref{fig:etats} résum
 \label{fig:etats}
 \end{figure}
 
+\section{Cartographie de l'entrepôt}
+Le nœud \texttt{slam\_toolbox} reçoit le balayage et l'odométrie. Il publie la carte et la
+transformation $T_{\text{map}\to\text{odom}}$, qui est la correction de l'odométrie
+(figure~\ref{fig:archislam}) :
+\begin{equation}
+  T_{\text{map}\to\text{odom}} = T_{\text{map}\to\text{base}}\;T_{\text{odom}\to\text{base}}^{-1}.
+\end{equation}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  bloc/.style={draw=iset,thick,rounded corners,fill=iset!7,minimum width=3.3cm,
+               minimum height=1.1cm,align=center},
+  fleche/.style={-{Stealth},thick},
+  nom/.style={font=\scriptsize\ttfamily,align=center}]
+  \node[bloc] (b) at (0,0) {ros\_gz\_bridge};
+  \node[bloc] (m) at (6,0) {slam\_toolbox};
+  \node[bloc] (r) at (11.6,0) {RViz};
+  \node[bloc] (e) at (6,-3) {explorer\\\small (C)};
+  \node[bloc] (j) at (11.6,-3) {game\\\small (C), mode jeu};
+  \draw[fleche] (b) -- node[above,nom]{/lidar/scan\\/tf} (m);
+  \draw[fleche] (m) -- node[above,nom]{/map} (r);
+  \draw[fleche] (m) -- node[right,nom]{/map\\/tf (map, odom)} (e);
+  \draw[fleche] (j) -- node[above,nom]{/game/goal} (e);
+  \draw[fleche] (e.west) -| node[pos=0.25,below,nom]{/cmd\_vel} (b.south);
+\end{tikzpicture}
+\caption{Nœuds ajoutés pour la cartographie, l'exploration et le jeu}
+\label{fig:archislam}
+\end{figure}
+
+\section{Exploration autonome par frontières}
+Une \emph{frontière} est une cellule libre voisine d'une cellule inconnue \cite{yamauchi}. Une fois
+par seconde, le nœud \texttt{explorer} :
+\begin{enumerate}
+  \item agrandit les obstacles de la carte de 0,35~m, pour tenir compte de la taille du robot ;
+  \item parcourt la carte en largeur à partir du robot, ce qui classe les cellules accessibles de
+        la plus proche à la plus lointaine ;
+  \item choisit la première frontière d'au moins 12 cellules et reconstruit le chemin ;
+  \item suit ce chemin en visant un point situé 0,8~m devant, avec le même évitement par LiDAR que
+        dans la recherche d'objets.
+\end{enumerate}
+Une frontière dont le robot ne parvient pas à s'approcher pendant 15~s est abandonnée. La carte est
+déclarée complète lorsqu'il ne reste plus de frontière accessible. La figure~\ref{fig:front} montre
+une décision réelle.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\textwidth]{frontiere.png}
+\caption{Frontières (orange), chemin prévu (bleu) et but choisi (étoile) après 46~s d'exploration}
+\label{fig:front}
+\end{figure}
+
+\section{Mode jeu}
+Ce mode met l'évitement à l'épreuve, à la manière du jeu \emph{Snake}. Le nœud \texttt{game} joue
+le rôle d'arbitre :
+\begin{itemize}
+  \item un point vert apparaît à un endroit aléatoire et le robot doit l'atteindre (+1) ;
+  \item des murs coulissants (0,2~m/s) et des piétons (0,3~m/s) circulent dans l'entrepôt ; un
+        nouvel élément s'ajoute tous les trois points ;
+  \item un contact coûte une vie ; après trois vies, la partie recommence.
+\end{itemize}
+Dans ce mode, le robot ne planifie pas sur la carte du SLAM, où un mur déplacé laisserait une trace.
+Il tient une grille locale redessinée à chaque balayage : les cellules traversées par un rayon sont
+libérées, celles où il s'arrête sont occupées. L'arbitre utilise la position exacte du simulateur ;
+le robot n'y a pas accès.
+
 \section{Conclusion}
 La conception définit l'architecture et les règles de décision. Le chapitre suivant en présente la
 réalisation.
@@ -569,9 +676,14 @@ ros2_ws/
     src/object_seeker.c        recherche d'objets et evitement
     src/obstacle_avoider.c     mode evitement seul
     src/traffic.c              mouvement des ouvriers et du chariot
+    src/explorer.c             exploration de la carte, conduite dans le jeu
+    src/game.c                 arbitre du jeu
     launch/sim.launch.py       demarrage de l'ensemble
     config/bridge.yaml         correspondance des topics Gazebo / ROS 2
+    config/slam.yaml           reglages de SLAM Toolbox
+    rviz/slam.rviz             affichage de la carte
     models/lidar_bot/          modele du robot et du LiDAR
+    models/game/               mur, pieton et point du jeu
     worlds/warehouse.sdf       monde genere
     tools/generate_world.py    generateur de l'entrepot
 \end{lstlisting}
@@ -605,9 +717,24 @@ Le nœud \texttt{traffic} fait attendre un ouvrier si le robot est proche et dev
 les écarts par rapport à sa voie (extrait~\ref{lst:trafic}).
 \lstinputlisting[language=C,caption={Comportement d'un élément mobile},label={lst:trafic}]{code/trafic.c}
 
+\section{Intégration du SLAM}
+SLAM Toolbox est un paquet existant ; notre travail a consisté à le relier au robot et à le régler
+(extrait~\ref{lst:slam}). La carte a une résolution de 5~cm. Un balayage est ajouté tous les 0,3~m
+ou 0,3~rad.
+\lstinputlisting[caption={Principaux réglages de SLAM Toolbox},label={lst:slam}]{code/slam.yaml}
+
+\section{Exploration et jeu}
+Ces deux programmes sont écrits en C. L'extrait~\ref{lst:front} teste si une cellule est une
+frontière ; l'extrait~\ref{lst:mem} redessine la grille locale du mode jeu.
+\lstinputlisting[language=C,caption={Reconnaissance d'une frontière},label={lst:front}]{code/frontiere.c}
+\lstinputlisting[language=C,caption={Mise à jour de la grille locale},label={lst:mem}]{code/memoire.c}
+L'arbitre déplace les murs et les piétons par le service \texttt{set\_pose} de Gazebo, puis par des
+consignes de vitesse.
+
 \section{Lancement}
 Un seul fichier de lancement démarre le simulateur, le pont et les nœuds
-(extrait~\ref{lst:launch}).
+(extrait~\ref{lst:launch}). L'argument \texttt{mode} choisit le comportement et \texttt{slam:=true}
+ajoute la cartographie.
 \lstinputlisting[language=Python,caption={Extrait du fichier de lancement},label={lst:launch}]{code/launch.py}
 
 \section{Conclusion}
@@ -733,6 +860,66 @@ Chaque position signalée se trouve à moins de 0,2~m d'un élément fixe réel.
 concernent des objets (poteaux, piles, fûts). Les quatre autres sont des extrémités de
 rayonnage : vues de face par un LiDAR 2D, elles ont la forme d'une caisse isolée.
 
+\section{Résultats de la cartographie}
+Le robot a parcouru 70~m en 270~s en mode recherche, SLAM activé. Nous avons comparé sa position
+estimée à la position exacte du simulateur (tableau~\ref{tab:slam}).
+
+\begin{table}[H]
+\centering
+\caption{Erreur de position avec et sans SLAM}
+\label{tab:slam}
+\begin{tabular}{@{}l c c@{}}
+\toprule
+\textbf{Position estimée par} & \textbf{Erreur moyenne} & \textbf{Erreur maximale}\\
+\midrule
+Odométrie seule & 27 cm & 70 cm\\
+SLAM            & 2 cm  & 6,5 cm\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La carte (figure~\ref{fig:carte}) couvre les $20 \times 14$~m de l'entrepôt : murs, rayonnages,
+poteaux, fûts et chariot élévateur y sont reconnaissables. Les petites marques dans les allées sont
+les traces des ouvriers et du chariot en mouvement.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{carte_slam.png}
+\caption{Carte construite par SLAM : libre en blanc, obstacle en noir, inconnu en gris}
+\label{fig:carte}
+\end{figure}
+
+\section{Résultats de l'exploration autonome}
+Nous avons lancé le mode exploration avec les ouvriers et le chariot immobiles. Le robot a déclaré
+la carte complète après environ 350~s et 95~m parcourus, avec 257~m$^2$ cartographiés
+(figure~\ref{fig:explo}). Le reste des 280~m$^2$ correspond surtout à l'intérieur des rayonnages et
+des objets, invisible pour le LiDAR.
+
+Cet essai montre aussi une faiblesse et l'intérêt du SLAM. Le robot a frotté trois éléments du
+décor : une pile de palettes, un rayonnage et un ouvrier immobile. Les roues ont alors glissé et
+l'odométrie seule s'est trompée de 3,0~m en moyenne, jusqu'à 8,2~m. La position corrigée par le SLAM
+est restée juste à 3~cm près en moyenne, 20~cm au maximum.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{exploration.png}
+\caption{Progression de l'exploration : la carte et le trajet du robot}
+\label{fig:explo}
+\end{figure}
+
+\section{Résultats du mode jeu}
+Pendant un essai de cinq minutes, le robot a parcouru 92~m et atteint 7~points en deux parties.
+Il a été touché quatre fois, ce qui a provoqué une fin de partie ; le meilleur score est de 4. Le
+robot contourne les obstacles qu'il voit, mais il ne prévoit pas leur déplacement : c'est la
+principale voie d'amélioration (figure~\ref{fig:jeu}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{jeu.png}
+\caption{Le mode jeu : point à atteindre, murs coulissants et piétons}
+\label{fig:jeu}
+\end{figure}
+
 \section{Difficultés rencontrées et solutions}
 \begin{table}[H]
 \centering
@@ -744,7 +931,7 @@ rayonnage : vues de face par un LiDAR 2D, elles ont la forme d'une caisse isolé
 \textbf{Problème} & \textbf{Cause} & \textbf{Solution}\\
 \midrule
 Dérive de l'odométrie jusqu'à 3,7 m & contact des roues cylindriques réparti sur leur largeur
-  & collision sphérique des roues ; dérive d'environ 1 cm sans contact\\[2pt]
+  & collision sphérique des roues ; dérive d'environ 1 cm sur l'essai court, puis correction par SLAM\\[2pt]
 Le robot heurte le chariot élévateur & fourches situées au-dessus du plan du LiDAR
   & fourches placées à la hauteur de balayage et forme de collision ajustée\\[2pt]
 Des ouvriers sont pris pour des objets & ils s'arrêtent à l'approche du robot
@@ -756,7 +943,11 @@ Plantage du nœud \texttt{traffic} à l'arrêt & ressources non libérées
 Échec de la construction & une autre version de Python était sélectionnée
   & script \texttt{build.sh} imposant le Python du système\\[2pt]
 Mesures incohérentes & une ancienne simulation tournait encore
-  & vérification et arrêt des processus restants\\
+  & vérification et arrêt des processus restants\\[2pt]
+Les murs du jeu restent hors de l'entrepôt & requêtes envoyées toutes ensemble et identifiant non
+  initialisé dans le message & envoi une par une et identifiant mis à zéro\\[2pt]
+La carte clignote dans RViz & images affichées avant d'être terminées, sous Wayland
+  & variable \texttt{LIBGL\_DRI3\_DISABLE=1} dans le fichier de lancement\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -766,13 +957,19 @@ Mesures incohérentes & une ancienne simulation tournait encore
   \item Les obstacles situés sous le plan de balayage (0,24~m) sont invisibles.
   \item Une extrémité de rayonnage peut être prise pour un objet.
   \item La distinction des ouvriers s'appuie en partie sur leur comportement simulé.
-  \item Les objets visités sont oubliés à l'arrêt du programme et aucune carte n'est construite.
+  \item Les objets visités sont oubliés à l'arrêt du programme.
+  \item La carte peut être enregistrée, mais le robot ne sait pas encore la recharger ; la recherche
+        d'objets ne l'utilise pas.
+  \item Les éléments mobiles laissent des traces dans la carte et peuvent la déformer.
+  \item En exploration, le robot peut frotter un obstacle en tournant près de lui.
+  \item Dans le jeu, le robot réagit à la position des éléments mobiles sans prévoir leur mouvement.
   \item Les résultats sont obtenus en simulation ; ils n'ont pas été validés sur un robot réel.
 \end{itemize}
 
 \section{Conclusion}
 Les essais montrent que le robot détecte, rejoint et contourne les éléments du décor sans contact,
-avec les limites propres à un LiDAR 2D.
+avec les limites propres à un LiDAR 2D. Le SLAM corrige la dérive de l'odométrie et fournit une
+carte exploitable, que le robot sait compléter seul.
 
 % ================================================================ conclusion
 \chapitrelibre{Conclusion générale et perspectives}
@@ -780,7 +977,8 @@ avec les limites propres à un LiDAR 2D.
 Au cours de ce projet, nous avons construit un entrepôt simulé sous Gazebo, modélisé un robot
 différentiel équipé d'un LiDAR et programmé en C, avec ROS~2, un comportement autonome de
 recherche d'objets et d'évitement d'obstacles. Les essais ont donné un déplacement sans contact
-et des objets correctement localisés.
+et des objets correctement localisés. Nous y avons ajouté la cartographie par SLAM, l'exploration
+autonome et un mode jeu avec des obstacles mobiles.
 
 Ce travail nous a permis de maîtriser l'architecture de ROS~2, la modélisation au format SDF, le
 traitement des données d'un LiDAR et le débogage d'un système composé de plusieurs programmes. Il
@@ -789,8 +987,8 @@ observation.
 
 Plusieurs perspectives sont envisageables :
 \begin{itemize}
-  \item construire une carte de l'entrepôt avec SLAM Toolbox \cite{slam} ;
-  \item planifier les trajets sur cette carte avec Nav2 \cite{nav2} ;
+  \item recharger une carte enregistrée et y planifier les trajets avec Nav2 \cite{nav2} ;
+  \item prévoir le mouvement des piétons et des murs pour les éviter plus tôt ;
   \item ajouter une caméra pour reconnaître la nature des objets ;
   \item compléter l'odométrie par une centrale inertielle ;
   \item porter le programme C sur un robot réel, éventuellement avec micro-ROS.
@@ -816,6 +1014,9 @@ multi-robot simulator », \emph{IEEE/RSJ IROS}, 2004.
 \bibitem{vfh} J. Borenstein et Y. Koren, « The vector field histogram -- fast obstacle avoidance
 for mobile robots », \emph{IEEE Transactions on Robotics and Automation}, vol.~7,
 n\textsuperscript{o}~3, 1991.
+
+\bibitem{yamauchi} B. Yamauchi, « A frontier-based approach for autonomous exploration »,
+\emph{IEEE International Symposium on Computational Intelligence in Robotics and Automation}, 1997.
 
 \bibitem{ros2} Documentation de ROS 2 Lyrical, \url{https://docs.ros.org/en/lyrical/}
 
@@ -845,7 +1046,9 @@ Le code source est disponible à l'adresse :\\
 sudo apt update
 sudo apt install git build-essential python3-colcon-common-extensions \
   ros-lyrical-ros-gz-sim ros-lyrical-ros-gz-bridge ros-lyrical-rclc \
-  ros-lyrical-tf2-ros ros-lyrical-teleop-twist-keyboard
+  ros-lyrical-tf2-ros ros-lyrical-teleop-twist-keyboard \
+  ros-lyrical-slam-toolbox ros-lyrical-nav2-map-server \
+  ros-lyrical-rviz2 ros-lyrical-ros-gz-interfaces
 \end{lstlisting}
 
 \section*{Construction et lancement}
@@ -859,11 +1062,22 @@ ros2 launch lidar_bot sim.launch.py
 
 \section*{Modes de fonctionnement}
 \begin{lstlisting}[language=bash,numbers=none]
+ros2 launch lidar_bot sim.launch.py slam:=true       # recherche + carte
+ros2 launch lidar_bot sim.launch.py mode:=explore    # exploration + carte
+ros2 launch lidar_bot sim.launch.py mode:=game       # jeu
 ros2 launch lidar_bot sim.launch.py mode:=wander     # evitement seul
 ros2 launch lidar_bot sim.launch.py mode:=manual     # conduite manuelle
 ros2 launch lidar_bot sim.launch.py headless:=true   # sans fenetre Gazebo
 # dans un second terminal, pour conduire au clavier :
 ros2 run teleop_twist_keyboard teleop_twist_keyboard
+\end{lstlisting}
+
+\section*{Enregistrement de la carte}
+Pendant que la simulation tourne, dans un second terminal :
+\begin{lstlisting}[language=bash,numbers=none]
+source /opt/ros/lyrical/setup.bash
+ros2 run nav2_map_server map_saver_cli -f ~/warehouse_map \
+  --ros-args -p use_sim_time:=true
 \end{lstlisting}
 
 \end{document}

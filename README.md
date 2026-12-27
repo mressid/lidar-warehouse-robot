@@ -2,9 +2,11 @@
 
 A simulated differential-drive robot in a warehouse. It finds free-standing objects with a
 2D LiDAR, drives to each one and steers around obstacles, including two walking workers and
-a moving cart. The robot logic is written in C with `rclc`.
+a moving cart. It can also map the warehouse with SLAM, explore it alone, and play a Snake-like
+game among moving walls and people. The robot logic is written in C with `rclc`; the mapping uses
+`slam_toolbox`.
 
-**[How to run it](#how-to-run-it)** - [How it works](#how-it-works) - [Code snippets](#code-snippets)
+**[How to run it](#how-to-run-it)** - [SLAM](#map-the-warehouse-slam) - [Exploration](#explore-the-whole-warehouse) - [Game](#the-game) - [How it works](#how-it-works) - [Code snippets](#code-snippets)
 
 ![Follow camera beside the live LiDAR view](docs/drive.gif)
 
@@ -59,7 +61,9 @@ ros2 topic echo /cmd_vel           # changes as the robot drives and turns
 sudo apt update
 sudo apt install git build-essential python3-colcon-common-extensions \
   ros-lyrical-ros-gz-sim ros-lyrical-ros-gz-bridge ros-lyrical-rclc \
-  ros-lyrical-tf2-ros ros-lyrical-teleop-twist-keyboard
+  ros-lyrical-tf2-ros ros-lyrical-teleop-twist-keyboard \
+  ros-lyrical-slam-toolbox ros-lyrical-nav2-map-server ros-lyrical-rviz2 \
+  ros-lyrical-ros-gz-interfaces
 ```
 
 ### 3. Get the code and build it
@@ -100,15 +104,74 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard
 
 | Launch option | Values | Effect |
 |---|---|---|
-| `mode` | `seek` (default), `wander`, `manual` | Drive to objects, only avoid obstacles, or drive it yourself |
+| `mode` | `seek` (default), `explore`, `game`, `wander`, `manual` | Drive to objects, map the whole warehouse, play the game, only avoid obstacles, or drive it yourself |
 | `moving` | `true` (default), `false` | Move the workers and the cart |
 | `headless` | `false` (default), `true` | Run without the Gazebo window |
+| `slam` | `false` (default), `true` | Build a map while driving, and show it in RViz |
+| `rviz` | same as `slam`, `true`, `false` | Open the map view |
+
+### The game
+
+```bash
+ros2 launch lidar_bot sim.launch.py mode:=game
+```
+
+Like the old Snake game. A green point appears at a random place and the robot drives to it.
+Red sliding walls and walking people are in the way; touching one costs a life. A new one appears
+every 3 points, and after 3 lives the game starts again. The score is printed in the terminal.
+In one five-minute run the robot collected 7 points, was hit 4 times and lost one game.
+The rules are at the top of [game.c](ros2_ws/src/lidar_bot/src/game.c).
+
+![The game: green point, red walls and people](docs/game.jpg)
+
+### Explore the whole warehouse
+
+```bash
+ros2 launch lidar_bot sim.launch.py mode:=explore moving:=false
+```
+
+The robot drives to the parts of the SLAM map it has not seen yet, until the map is complete.
+`moving:=false` keeps the workers and the cart still, so they leave no marks on the map.
+
+In one headless run it finished in about 350 s (95 m driven, 257 m² mapped). It brushed against three
+things on the way (a pallet stack, a rack and a standing worker), which made the wheels slip: odometry
+alone was 3 m off on average, SLAM 3 cm.
+
+![The map growing while the robot explores](docs/exploration.png)
+
+### Map the warehouse (SLAM)
+
+```bash
+ros2 launch lidar_bot sim.launch.py slam:=true
+```
+
+[`slam_toolbox`](https://github.com/SteveMacenski/slam_toolbox) builds the map and corrects the
+robot's position while it drives ([settings](ros2_ws/src/lidar_bot/config/slam.yaml)). To save the
+map, from a second terminal:
+
+```bash
+source /opt/ros/lyrical/setup.bash
+ros2 run nav2_map_server map_saver_cli -f ~/warehouse_map --ros-args -p use_sim_time:=true
+```
+
+<img src="docs/slam_map.png" width="640" alt="Map of the warehouse built by SLAM">
+
+Measured in one 270 s headless run (70 m driven), against the simulator's exact position:
+
+| Position from | Mean error | Largest error |
+|---|---|---|
+| Wheel odometry alone | 27 cm | 70 cm |
+| SLAM | 2 cm | 6.5 cm |
+
+In this mode the robot still decides where to drive from odometry and the LiDAR. `mode:=explore`
+is the one that plans on the map.
 
 ### Troubleshooting
 
 | Problem | What to do |
 |---|---|
 | `No module named 'catkin_pkg'` while building | Build with `./build.sh`, which selects the system Python |
+| The map flashes in RViz when you open RViz yourself | Put `LIBGL_DRI3_DISABLE=1` before `rviz2`; the launch file already does it |
 | The Gazebo window does not open on Wayland | Run `export QT_QPA_PLATFORM=xcb` first, then launch |
 | The robot behaves strangely or positions jump | An old simulation is still running: `pkill -f "gz sim"` |
 | `Package 'lidar_bot' not found` | Run `source install/setup.bash` in that terminal |
@@ -123,7 +186,15 @@ flowchart LR
     S -- /cmd_vel --> B
     B -- positions --> T[traffic]
     T -- worker and cart velocities --> B
+    B -- /lidar/scan, /tf --> M[slam_toolbox]
+    M -- /map, map to odom --> E[explorer]
+    M -- /map --> R[RViz]
+    E -- /cmd_vel --> B
+    J[game] -- /game/goal --> E
+    J -- moves walls and people --> B
 ```
+
+Only one node drives the robot at a time: `object_seeker`, `explorer`, `obstacle_avoider` or you.
 
 `object_seeker` does four things on every scan:
 
@@ -131,6 +202,14 @@ flowchart LR
 2. **Track** - remember where each one is and ignore those that move.
 3. **Steer** - take the free heading closest to the target.
 4. **Explore** - with no target in view, head for places not visited yet.
+
+`explorer` works on the SLAM map. Once per second it looks for the nearest *frontier* (free floor
+next to unknown floor) with a breadth-first search, keeping 0.35 m from obstacles, then follows the
+path with the same LiDAR avoidance. In the game it goes to the green point instead, and plans on its
+own grid, redrawn by every scan, so a wall that has moved away is forgotten at once.
+
+`game` is the referee: it places the points, moves the walls and people, counts hits with the
+simulator's exact positions and keeps the score.
 
 ## Code snippets
 
@@ -217,6 +296,25 @@ static float free_distance(float heading, float half_width)
     last_heading = wrap(robot_yaw + heading);
 ```
 
+### Finding where to explore
+
+[`src/explorer.c`](ros2_ws/src/lidar_bot/src/explorer.c)
+
+```c
+/* Free floor, far enough from obstacles, touching floor not mapped yet. */
+static bool is_frontier(int cell)
+{
+    int w = (int)map_msg.info.width, h = (int)map_msg.info.height;
+    int x = cell % w, y = cell / w;
+    const int8_t *d = map_msg.data.data;
+
+    if (d[cell] < 0 || d[cell] >= OCCUPIED || blocked[cell])
+        return false;
+    return (x > 0 && d[cell - 1] < 0) || (x < w - 1 && d[cell + 1] < 0) ||
+           (y > 0 && d[cell - w] < 0) || (y < h - 1 && d[cell + w] < 0);
+}
+```
+
 ### Connecting Gazebo to ROS
 
 [`config/bridge.yaml`](ros2_ws/src/lidar_bot/config/bridge.yaml)
@@ -266,9 +364,14 @@ ros2_ws/
     src/object_seeker.c        find objects, drive to them, avoid obstacles
     src/obstacle_avoider.c     simple wander mode
     src/traffic.c              moves the workers and the cart
+    src/explorer.c             explores with the SLAM map; drives in the game
+    src/game.c                 the game: points, moving walls and people, score
     launch/sim.launch.py       starts everything
     config/bridge.yaml         Gazebo <-> ROS topics
+    config/slam.yaml           slam_toolbox settings
+    rviz/slam.rviz             the map view
     models/lidar_bot/          robot with LiDAR
+    models/game/               the game's wall, person and point
     worlds/warehouse.sdf       generated world
     tools/generate_world.py    edit the layout here, run it, then build again
 docs/                          images used in this file
@@ -281,4 +384,7 @@ docs/                          images used in this file
 - Telling workers from objects relies partly on judging from more than 1.6 m away, which suits
   how these simulated workers behave.
 - Visited objects are remembered only until the node stops.
-- It does not build a map.
+- Moving obstacles leave marks in the SLAM map and can distort it, especially in the game.
+- A saved map cannot be loaded back yet.
+- While exploring, the robot can brush against obstacles when it turns close to them.
+- In the game the robot reacts to where walls and people are, not to where they are going.

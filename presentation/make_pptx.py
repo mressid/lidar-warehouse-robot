@@ -24,6 +24,8 @@ from pptx.util import Emu, Pt
 ROOT = pathlib.Path(__file__).resolve().parent
 MEDIA = ROOT / 'media'
 DATA = json.loads((ROOT / 'data.json').read_text())
+with Image.open(MEDIA / 'exploration.png') as _im:
+    EXPLO_RATIO = _im.height / _im.width
 
 # ------------------------------------------------------------------ theme
 PALETTE = {'dk1': '0B1220', 'lt1': 'EEF4FF', 'dk2': '131E33', 'lt2': '93A6C6',
@@ -629,7 +631,7 @@ s.click((a4, 'fade'), (text(s.shapes, 0, 585, 1280, 32, [[('La boucle se répèt
                             23, color=MUTED, align='c'), 'up', 0.25))
 
 # ---------------------------------------------------------------- chapter 2
-chapter(2, 'Problématique\net objectifs', ORANGE, ['La question posée', 'Nos cinq objectifs'])
+chapter(2, 'Problématique\net objectifs', ORANGE, ['La question posée', 'Nos six objectifs'])
 
 s = new('zoom', 2)
 faint = Image.new('RGBA', (1280, 720), (0, 0, 0, 0))
@@ -657,8 +659,9 @@ for i, (x, y, head, body) in enumerate((
         (72, 170, 'Construire le monde', 'Un entrepôt réaliste sous Gazebo avec des obstacles mobiles.'),
         (459, 170, 'Modéliser le robot', 'Entraînement différentiel et LiDAR sur 360°.'),
         (846, 170, 'Connecter à ROS 2', 'Échanger capteurs et commandes à travers un pont.'),
-        (265, 405, 'Programmer en C', 'Détecter, rejoindre, contourner et explorer.'),
-        (653, 405, 'Mesurer', 'Évaluer le comportement avec des indicateurs objectifs.'))):
+        (72, 405, 'Programmer en C', 'Détecter, rejoindre, contourner et explorer.'),
+        (459, 405, 'Cartographier', 'Construire la carte par SLAM et l’explorer seul.'),
+        (846, 405, 'Mesurer', 'Évaluer le comportement avec des indicateurs objectifs.'))):
     s.click(card(s, x, y, 362, 210, head, body, badge=i + 1))
 
 # ---------------------------------------------------------------- chapter 3
@@ -678,7 +681,7 @@ for i, (x, w, color, tag, name, strong, body) in enumerate((
     text(g.shapes, x + 22, 256, w - 44, 44, name, 34, bold=True)
     text(g.shapes, x + 22, 318, w - 44, 200, [[(strong, {'bold': True, 'color': INK})], body], 18, color=MUTED, spacing=1.1)
     s.on_entry(g, 'up', 0.3 + 0.15 * i)
-s.on_entry(text(s.shapes, 0, 602, 1280, 26, 'Ubuntu 26.04 · GCC 15 · CMake · Git et GitHub', 18, color=MUTED, align='c'), 'fade', 1.1)
+s.on_entry(text(s.shapes, 0, 602, 1280, 26, 'SLAM Toolbox · RViz 2 · Ubuntu 26.04 · GCC 15 · CMake · Git et GitHub', 18, color=MUTED, align='c'), 'fade', 1.1)
 
 s = new('push', 3)
 s.header('Principes', 'LiDAR et robot différentiel')
@@ -714,7 +717,7 @@ text(g.shapes, 674, 550, 512, 36, [[('v = r(ω', {}), ('d', {'sub': True}), ('+�
 s.on_entry(g, 'right', 0.4)
 
 # ---------------------------------------------------------------- chapter 4
-chapter(4, 'Conception\net algorithmes', YELLOW, ['Architecture', 'Environnement et robot', 'Détection et navigation'])
+chapter(4, 'Conception\net algorithmes', YELLOW, ['Architecture', 'Environnement et robot', 'Détection et navigation', 'SLAM et exploration'])
 
 s = new('fade', 4)
 s.header('Conception', 'Architecture logicielle')
@@ -918,8 +921,25 @@ text(g.shapes, 712, 519, 474, 24, 'Parmi les caps libres, on minimise :', 16.5, 
 text(g.shapes, 712, 560, 474, 34, [[('J(h) = |h − h', {}), ('but', {'sub': True}), ('| + 0,3 |h − h', {}), ('préc', {'sub': True}), ('|', {})]], 22)
 s.click((chosen, 'wipeup'), (g, 'right'))
 
+s = new('push', 4)
+s.header('Algorithmes · 4', 'Cartographier : le SLAM')
+s.on_entry(picture(s.shapes, MEDIA / 'carte_slam.png', 72, 160, 620, 432.5, alt='Carte de l’entrepôt construite par SLAM'), 'zoom', 0.2)
+s.on_entry(text(s.shapes, 72, 604, 620, 24, 'Blanc : libre · noir : obstacle · gris : inconnu', 17, color=MUTED, align='c'), 'fade', 0.6)
+for i, (head, body) in enumerate([('1. Recaler', 'Superposer chaque nouveau balayage à la carte déjà construite.'), ('2. Corriger', 'La différence avec l’odométrie donne la vraie position.'), ('3. Boucler', 'Un lieu déjà vu est reconnu : l’erreur accumulée est répartie.')]):
+    s.click(card(s, 724, 160 + 145 * i, 484, 125, head, body))
+s.click(text(s.shapes, 724, 600, 484, 52, [[('SLAM Toolbox', {'bold': True, 'color': CYAN}),
+                                            (' publie la carte et la correction map → odom.', {})]], 18, color=MUTED))
+
+s = new('wipe', 4)
+s.header('Algorithmes · 5', 'Explorer seul : aller vers l’inconnu')
+s.on_entry(picture(s.shapes, MEDIA / 'frontiere.png', 72, 160, 620, 432.5, alt='Carte partielle, frontières et chemin prévu'), 'zoom', 0.2)
+s.on_entry(text(s.shapes, 72, 604, 620, 24, [[('Orange', {'bold': True, 'color': ORANGE}), (' : frontières · ', {}),
+                                              ('bleu', {'bold': True, 'color': CYAN}), (' : chemin prévu', {})]], 17, color=MUTED, align='c'), 'fade', 0.6)
+for i, (head, body) in enumerate([('Frontière', 'Une zone libre qui touche une zone encore inconnue.'), ('Chemin', 'Un parcours en largeur de la carte trouve la plus proche.'), ('Évitement', 'Le LiDAR contourne ce qui se présente, comme pour la recherche.'), ('Fin', 'Plus aucune frontière accessible : la carte est complète.')]):
+    s.click(card(s, 724, 160 + 118 * i, 484, 104, head, body))
+
 # ---------------------------------------------------------------- chapter 5
-chapter(5, 'Réalisation\net démonstration', BLUE, ['Le code en C', 'Le robot en action', 'La trajectoire'])
+chapter(5, 'Réalisation\net démonstration', BLUE, ['Le code en C', 'Le robot en action', 'La trajectoire', 'Exploration et jeu'])
 
 CODE = [
     [('static float', 'k'), (' free_distance(', ''), ('float', 'k'), (' heading, ', ''), ('float', 'k'), (' half_width)', '')],
@@ -978,6 +998,21 @@ for y, label, value, color, delay in ((190, 'Temps simulé', '170 s', INK, .5), 
 s.on_entry(text(s.shapes, 870, 520, 338, 80, '2 poteaux, 2 piles de palettes et 2 fûts. Tracé rejoué à partir des positions enregistrées.',
                 17, color=MUTED, spacing=1.15), 'up', 0.9)
 
+s = new('push', 5)
+s.header('Démonstration', 'Exploration autonome')
+s.on_entry(picture(s.shapes, MEDIA / 'exploration.png', 72, 165, 1136, 1136 * EXPLO_RATIO, alt='Trois étapes de l’exploration'), 'zoom', 0.2)
+g = s.group()
+b = box(g.shapes, 72, 500, 1136, 76)
+fill_text(b.text_frame, '257 m² en 350 s. Trois frottements ont faussé l’odométrie de 3 m en moyenne ; avec le SLAM : 3 cm.', 20, color=MUTED, align='c', anchor='m')
+s.click(g)
+
+s = new('zoom', 5)
+s.header('Démonstration', 'Le mode jeu : un Snake dans l’entrepôt')
+s.on_entry(picture(s.shapes, MEDIA / 'jeu.jpg', 72, 200, 720, 319.3, alt='Vue du jeu : point vert, murs rouges et piétons'), 'zoom', 0.2)
+for i, (head, body, color) in enumerate((('Un point vert à atteindre', 'Il apparaît au hasard : +1 à chaque arrivée.', GREEN), ('Des murs et des piétons mobiles', 'Un nouvel obstacle tous les 3 points.', RED), ('Trois vies', 'Un contact en coûte une, puis la partie recommence.', YELLOW))):
+    s.click(card(s, 820, 165 + 140 * i, 388, 125, head, body, border=color, title_color=color))
+s.click(text(s.shapes, 72, 597, 1136, 28, 'Essai de 5 minutes : 7 points, 4 contacts, 1 fin de partie. Prochaine étape : prévoir les mouvements.', 19, color=MUTED, align='c'))
+
 # ---------------------------------------------------------------- chapter 6
 chapter(6, 'Résultats\net perspectives', RED, ['Mesures et indicateurs', 'Difficultés', 'Limites et conclusion'])
 
@@ -1032,11 +1067,25 @@ for i, row in enumerate(ROWS):
 s.on_entry(frame, 'fade', 0.3)
 s.on_entry(text(s.shapes, 0, 630, 1280, 22, 'Mesures d’un essai enregistré de 170 s', 16, color=MUTED, align='c'), 'fade', 0.8)
 
+s = new('push', 6)
+s.header('Résultats', 'Le SLAM corrige la position')
+for x, head, value, detail, color, side, delay in (
+        (72, 'Odométrie seule', '27', 'd’erreur moyenne · 70 cm au maximum', ORANGE, 'left', .25),
+        (652, 'Avec SLAM', '2', 'd’erreur moyenne · 6,5 cm au maximum', GREEN, 'right', .45)):
+    g = s.group()
+    box(g.shapes, x, 170, 556, 250)
+    text(g.shapes, x, 192, 556, 30, head, 21, color=MUTED, align='c')
+    text(g.shapes, x, 228, 556, 126, [[(value, {}), (' cm', {'size': 38})]], 96, color=color, bold=True, align='c')
+    text(g.shapes, x, 366, 556, 28, detail, 18, color=MUTED, align='c')
+    s.on_entry(g, side, delay)
+s.click(card(s, 72, 450, 556, 120, 'Comment ?', 'Position comparée à celle du simulateur : 70 m parcourus en 270 s.'))
+s.click(card(s, 652, 450, 556, 120, 'Pourquoi ?', 'Les glissements des roues s’accumulent ; la carte, elle, ne bouge pas.'))
+
 s = new('wipe', 6)
 s.header('Retour d’expérience', 'Difficultés et solutions')
 for x, y, head, body, fix in (
         (72, 170, 'Le robot se perdait', 'Odométrie fausse de 3,7 m : les roues cylindriques touchaient le sol sur toute leur largeur.',
-         '→ Contact sphérique : dérive d’environ 1 cm.'),
+         '→ Contact sphérique, puis correction par SLAM.'),
         (652, 170, 'Un choc avec le chariot élévateur', 'Ses fourches passaient au-dessus du plan du LiDAR.',
          '→ Fourches placées à la hauteur du balayage.'),
         (72, 405, 'Des ouvriers « objets »', 'Immobiles devant le robot, ils semblaient fixes.',
@@ -1059,8 +1108,8 @@ for x, head, color, side, delay in ((72, 'Limites', ORANGE, 'left', .25), (652, 
     text(g.shapes, x + 22, 192, 500, 34, head, 26, color=color, bold=True)
     s.on_entry(g, side, delay)
 for x, items in ((72, ('Obstacles sous 24 cm invisibles.', 'Un bout de rayonnage peut passer pour un objet.',
-                       'Aucune carte : la mémoire s’efface à l’arrêt.', 'Validé en simulation, pas sur un robot réel.')),
-                 (652, ('Cartographier avec SLAM Toolbox.', 'Planifier les trajets avec Nav2.',
+                       'La carte enregistrée n’est pas encore rechargée.', 'Validé en simulation, pas sur un robot réel.')),
+                 (652, ('Prévoir le mouvement des obstacles.', 'Planifier sur la carte avec Nav2.',
                         'Ajouter une caméra pour reconnaître les objets.', 'Porter le programme C sur un robot réel.'))):
     for i, item in enumerate(items):
         g = s.group()
@@ -1072,8 +1121,8 @@ s = new('fade', 6)
 s.header('Conclusion', 'Ce qu’il faut retenir')
 for i, para in enumerate((
         [('Une chaîne complète : ', {}), ('monde, robot, communication et décision', {'bold': True}), ('.', {})],
-        [('Un comportement autonome écrit en ', {}), ('C', {'bold': True}), (', avec un ', {}), ('seul capteur', {'bold': True}), ('.', {})],
-        [('Des résultats ', {}), ('mesurés', {'bold': True}), (' : aucun contact pendant les essais finaux.', {})])):
+        [('En ', {}), ('C', {'bold': True}), (' et avec un seul LiDAR : ', {}), ('chercher, éviter, explorer', {'bold': True}), ('.', {})],
+        [('Mesuré', {'bold': True}), (' : 148 m sans contact en recherche, 2 cm d’erreur avec SLAM.', {})])):
     g = s.group()
     num(g.shapes, 120, 185 + 90 * i, i + 1)
     text(g.shapes, 190, 185 + 90 * i, 1010, 42, [para], 27, anchor='m')

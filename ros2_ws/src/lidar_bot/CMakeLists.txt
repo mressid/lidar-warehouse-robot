@@ -10,6 +10,8 @@ find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(rclc REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(tf2_msgs REQUIRED)
+find_package(ros_gz_interfaces REQUIRED)
 
 add_executable(obstacle_avoider src/obstacle_avoider.c)
 target_compile_definitions(obstacle_avoider PRIVATE _GNU_SOURCE)
@@ -26,7 +28,18 @@ target_compile_definitions(object_seeker PRIVATE _GNU_SOURCE)
 target_link_libraries(object_seeker
   rclc::rclc ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} ${sensor_msgs_TARGETS} m)
 
-install(TARGETS object_seeker obstacle_avoider traffic DESTINATION lib/${PROJECT_NAME})
-install(DIRECTORY config launch models worlds DESTINATION share/${PROJECT_NAME})
+add_executable(explorer src/explorer.c)
+target_compile_definitions(explorer PRIVATE _GNU_SOURCE)
+target_link_libraries(explorer
+  rclc::rclc ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} ${sensor_msgs_TARGETS}
+  ${tf2_msgs_TARGETS} m)
+
+add_executable(game src/game.c)
+target_compile_definitions(game PRIVATE _GNU_SOURCE)
+target_link_libraries(game
+  rclc::rclc ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} ${ros_gz_interfaces_TARGETS} m)
+
+install(TARGETS game explorer object_seeker obstacle_avoider traffic DESTINATION lib/${PROJECT_NAME})
+install(DIRECTORY config launch models rviz worlds DESTINATION share/${PROJECT_NAME})
 
 ament_package()
