@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot mobile autonome - Soutenance</title>
+<style>
+:root{
+  --bg:#0b1220; --panel:#131e33; --line:#243352; --ink:#eef4ff; --muted:#93a6c6;
+  --cyan:#4fd1ff; --blue:#2b86d9; --orange:#f8843f; --green:#22d3a5; --yellow:#f6c344; --red:#ff6b6b;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#05080f}
+body{font-family:Inter,"Segoe UI",Ubuntu,"DejaVu Sans",system-ui,sans-serif;color:var(--ink)}
+#stage{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform-origin:0 0;overflow:hidden;background:var(--bg)}
+.slide{position:absolute;inset:0;visibility:hidden;overflow:hidden;
+  background:radial-gradient(1100px 600px at 85% -10%,#17284a 0%,transparent 60%),var(--bg)}
+.slide.active,.slide.leaving{visibility:visible}
+.slide.active{z-index:2}.slide.leaving{z-index:1}
+
+/* ---------- slide transitions (all have a PowerPoint equivalent) ---------- */
+.slide.active.t-fade{animation:tFade .7s ease both}
+.slide.active.t-push{animation:tPush .75s cubic-bezier(.7,0,.2,1) both}
+.slide.leaving.t-push-out{animation:tPushOut .75s cubic-bezier(.7,0,.2,1) both}
+.slide.active.t-zoom{animation:tZoom .75s cubic-bezier(.2,.7,.2,1) both}
+.slide.active.t-wipe{animation:tWipe .8s cubic-bezier(.7,0,.2,1) both}
+.slide.active.t-cover{animation:tCover .7s cubic-bezier(.6,0,.2,1) both;box-shadow:-30px 0 60px #0008}
+.back .slide.active.t-push{animation-name:tPushBack}
+.back .slide.leaving.t-push-out{animation-name:tPushOutBack}
+@keyframes tFade{from{opacity:0}}
+@keyframes tPush{from{transform:translateX(100%)}}
+@keyframes tPushOut{to{transform:translateX(-100%)}}
+@keyframes tPushBack{from{transform:translateX(-100%)}}
+@keyframes tPushOutBack{to{transform:translateX(100%)}}
+@keyframes tZoom{from{opacity:0;transform:scale(1.14)}}
+@keyframes tWipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes tCover{from{transform:translateX(100%)}}
+
+/* ---------- element animations: .a plays on entry, [data-step] on click ---------- */
+.slide .a{opacity:0}
+.slide.active .a{animation:up .75s cubic-bezier(.2,.8,.2,1) var(--d,0s) both}
+.slide.active .a.left{animation-name:left}
+.slide.active .a.right{animation-name:right}
+.slide.active .a.zoom{animation-name:zoom}
+.slide.active .a.fade{animation-name:fade}
+.slide.active .a.grow{animation-name:grow;transform-origin:left center}
+.slide.leaving .a{opacity:1}
+.slide.leaving h1 i{transform:none!important}
+.instant [data-step]{transition:none!important}
+@keyframes up{from{opacity:0;transform:translateY(34px)}to{opacity:1;transform:none}}
+@keyframes left{from{opacity:0;transform:translateX(-60px)}to{opacity:1;transform:none}}
+@keyframes right{from{opacity:0;transform:translateX(60px)}to{opacity:1;transform:none}}
+@keyframes zoom{from{opacity:0;transform:scale(.7)}to{opacity:1;transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes grow{from{opacity:1;transform:scaleX(0)}to{opacity:1;transform:scaleX(1)}}
+[data-step]{opacity:0;transform:translateY(24px);transition:opacity .55s ease,transform .55s cubic-bezier(.2,.8,.2,1)}
+[data-step].from-left{transform:translateX(-44px)}
+[data-step].from-right{transform:translateX(44px)}
+[data-step].pop{transform:scale(.75)}
+[data-step].on{opacity:1;transform:none}
+
+/* ---------- common layout ---------- */
+h2{position:absolute;left:70px;top:58px;font-size:40px;font-weight:800;letter-spacing:-.5px}
+.kicker{position:absolute;left:72px;top:34px;font-size:13px;font-weight:700;letter-spacing:3px;color:var(--cyan);text-transform:uppercase}
+.rule{position:absolute;left:72px;top:116px;width:84px;height:5px;border-radius:3px;background:linear-gradient(90deg,var(--cyan),var(--blue))}
+.abs{position:absolute}
+.card{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px 22px}
+.card h3{font-size:20px;margin-bottom:8px}
+.card p{font-size:16px;line-height:1.5;color:var(--muted)}
+.lead{font-size:22px;line-height:1.55;color:var(--muted)}
+.lead b,.card p b{color:var(--ink)}
+.chip{display:inline-block;padding:4px 12px;border-radius:30px;font-size:13px;font-weight:700;background:#4fd1ff1f;color:var(--cyan)}
+.num{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:12px;
+  background:linear-gradient(135deg,var(--blue),var(--cyan));font-weight:800;font-size:18px;color:#04121f;flex:none}
+ul.clean{list-style:none}
+ul.clean li{position:relative;padding-left:28px;margin-bottom:18px;font-size:20px;line-height:1.45}
+ul.clean li::before{content:"";position:absolute;left:2px;top:10px;width:10px;height:10px;border-radius:3px;background:var(--cyan)}
+img.frame{border-radius:14px;border:1px solid var(--line);box-shadow:0 24px 60px #0007;display:block}
+.foot{position:absolute;left:70px;right:70px;bottom:22px;display:flex;gap:8px;align-items:center;font-size:12px;color:#5d7095}
+.foot span{padding:4px 11px;border-radius:20px;border:1px solid transparent}
+.foot span.cur{color:var(--ink);border-color:var(--line);background:var(--panel)}
+.foot em{margin-left:auto;font-style:normal;font-weight:700;color:var(--muted)}
+#progress{position:absolute;left:0;bottom:0;height:4px;background:linear-gradient(90deg,var(--blue),var(--cyan));z-index:9;transition:width .5s ease}
+
+/* ---------- chapter slides ---------- */
+.chapter .big{position:absolute;left:96px;top:185px;font-size:250px;font-weight:850;line-height:1.2;letter-spacing:-8px;color:var(--c)}
+.chapter .title{position:absolute;left:518px;top:248px;font-size:58px;font-weight:850;line-height:1.14;letter-spacing:-1px}
+.chapter .bar{position:absolute;left:520px;top:412px;width:200px;height:6px;border-radius:3px;background:var(--c)}
+.chapter .chips{position:absolute;left:520px;top:448px;width:700px;display:flex;flex-wrap:wrap;gap:12px}
+.chapter .chips span{background:var(--panel);border:1px solid var(--line);border-radius:30px;padding:10px 18px;font-size:17px;color:var(--muted)}
+.chapter .ring{position:absolute;left:30px;top:100px;width:520px;height:520px;border-radius:50%;border:2px solid var(--c);opacity:.18}
+.chapter .ring.r2{left:110px;top:180px;width:360px;height:360px}
+.slide.chapter.active .ring{animation-name:ringin}
+@keyframes ringin{from{opacity:0;transform:scale(.6)}to{opacity:.18;transform:none}}
+.slide.chapter.leaving .ring{opacity:.18}
+.chapter .dots{position:absolute;left:0;width:1280px;bottom:48px;display:flex;justify-content:center;gap:12px}
+.chapter .dots i{width:44px;height:6px;border-radius:3px;background:var(--line)}
+.chapter .dots i.done{background:#4a6190}.chapter .dots i.cur{background:var(--c)}
+
+/* ---------- title slide ---------- */
+#title canvas{position:absolute;left:0;top:0}
+#title .logo{position:absolute;left:64px;top:44px;background:#fff;border-radius:12px;padding:12px 18px}
+#title .logo img{width:410px;display:block}
+#title h1{position:absolute;left:64px;top:218px;width:820px;font-size:58px;line-height:1.14;font-weight:850;letter-spacing:-1.2px}
+#title h1 span{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:4px}
+#title h1 i{display:inline-block;font-style:normal;transform:translateY(110%)}
+#title.active h1 i{animation:word .9s cubic-bezier(.2,.8,.2,1) var(--d) both}
+#title h1 .hl i{color:var(--cyan)}
+@keyframes word{from{transform:translateY(110%)}to{transform:translateY(0)}}
+.names{position:absolute;left:64px;top:562px;display:flex;gap:14px}
+.names div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 20px;font-size:18px;font-weight:700}
+
+/* ---------- code ---------- */
+pre{font-family:"JetBrains Mono","Cascadia Code","DejaVu Sans Mono",monospace;font-size:17px;line-height:30px;color:#cfe0ff}
+pre div{padding:0 16px;border-left:3px solid transparent;white-space:pre;transition:background .35s,opacity .35s}
+pre.focus div{opacity:.28}
+pre.focus div.hot{opacity:1;background:#4fd1ff18;border-left-color:var(--cyan)}
+.k{color:#7cc4ff;font-weight:700}.c{color:#6fbf8f}.n{color:#f6c344}
+
+/* ---------- diagrams ---------- */
+.node{position:absolute;width:210px;height:92px;border-radius:16px;background:var(--panel);border:2px solid var(--blue);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:19px}
+.node small{font-weight:500;font-size:13px;color:var(--muted);margin-top:4px}
+.flow{stroke-dasharray:10 9;animation:flow .9s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-19}}
+svg text{font-family:inherit}
+.marker circle{transform-box:fill-box;transform-origin:center}
+.marker{opacity:0;transition:opacity .35s}
+.marker.on{opacity:1}
+.marker.on circle{animation:popin .5s cubic-bezier(.3,1.7,.5,1) both}
+@keyframes popin{from{transform:scale(0)}}
+
+/* shot mode: final state of a slide, used for previews */
+.shot *{animation-duration:0s!important;animation-delay:0s!important;transition:none!important}
+</style>
+</head>
+<body>
+<div id="stage">
+
+<!-- 1 ======================================================= TITLE -->
+<section class="slide" id="title" data-tr="fade">
+  <canvas width="1280" height="720"></canvas>
+  <div class="logo a fade" style="--d:.1s"><img src="{{logo_isetr.png}}" alt="ISET Radès"></div>
+  <div class="abs a fade" style="left:66px;top:184px;--d:.35s"><span class="chip">RAPPORT DE PROJET</span></div>
+  <h1>
+    <span><i style="--d:.45s">Robot</i></span> <span><i style="--d:.55s">mobile</i></span> <span><i style="--d:.65s">autonome</i></span><br>
+    <span><i style="--d:.8s">Détection</i></span> <span><i style="--d:.88s">d’objets</i></span> <span><i style="--d:.96s">par</i></span> <span class="hl"><i style="--d:1.04s">LiDAR</i></span><br>
+    <span><i style="--d:1.12s">et</i></span> <span><i style="--d:1.2s">évitement</i></span> <span><i style="--d:1.28s">d’obstacles</i></span>
+  </h1>
+  <div class="abs a" style="left:66px;top:462px;font-size:23px;color:var(--muted);--d:1.55s">ROS&nbsp;2 &nbsp;·&nbsp; Gazebo &nbsp;·&nbsp; Langage C</div>
+  <div class="abs a" style="left:66px;top:532px;font-size:13px;letter-spacing:3px;color:var(--cyan);font-weight:700;--d:1.7s">RÉALISÉ PAR</div>
+  <div class="names">
+    <div class="a" style="--d:1.8s">Amine Essid</div>
+    <div class="a" style="--d:1.95s">Bachir Trabelsi</div>
+    <div class="a" style="--d:2.1s">Majdi Dridi</div>
+  </div>
+  <div class="abs a right" style="right:64px;top:560px;text-align:right;--d:2.3s">
+    <div style="font-size:13px;letter-spacing:3px;color:var(--orange);font-weight:700">ENCADRÉ PAR</div>
+    <div style="font-size:24px;font-weight:800;margin-top:6px">M. Abidi</div>
+  </div>
+  <div class="abs a fade" style="left:66px;bottom:30px;font-size:14px;color:#5d7095;--d:2.5s">Année universitaire 2026 – 2027</div>
+</section>
+
+<!-- 2 ======================================================= PLAN -->
+<section class="slide" data-tr="push" data-sec="0">
+  <div class="kicker a fade">Sommaire</div><h2 class="a">Plan de la présentation</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="abs a grow" style="left:108px;top:192px;width:3px;height:430px;background:var(--line);--d:.2s"></div>
+  <div class="abs a left" style="left:88px;top:170px;display:flex;gap:26px;align-items:center;--d:.25s"><span class="num">1</span><div style="font-size:26px;font-weight:700">Contexte</div></div>
+  <div class="abs a left" style="left:88px;top:250px;display:flex;gap:26px;align-items:center;--d:.4s"><span class="num">2</span><div style="font-size:26px;font-weight:700">Problématique et objectifs</div></div>
+  <div class="abs a left" style="left:88px;top:330px;display:flex;gap:26px;align-items:center;--d:.55s"><span class="num">3</span><div style="font-size:26px;font-weight:700">Technologies utilisées</div></div>
+  <div class="abs a left" style="left:88px;top:410px;display:flex;gap:26px;align-items:center;--d:.7s"><span class="num">4</span><div style="font-size:26px;font-weight:700">Conception et algorithmes</div></div>
+  <div class="abs a left" style="left:88px;top:490px;display:flex;gap:26px;align-items:center;--d:.85s"><span class="num">5</span><div style="font-size:26px;font-weight:700">Réalisation et démonstration</div></div>
+  <div class="abs a left" style="left:88px;top:570px;display:flex;gap:26px;align-items:center;--d:1s"><span class="num">6</span><div style="font-size:26px;font-weight:700">Résultats et perspectives</div></div>
+  <img class="frame abs a zoom" src="{{chase.jpg}}" style="left:700px;top:200px;width:510px;--d:.6s">
+</section>
+
+<!-- ====================================================== CHAPITRE 1 -->
+<section class="slide chapter" data-tr="cover" data-sec="1" style="--c:var(--cyan)">
+  <div class="ring a zoom" style="--d:.15s"></div><div class="ring r2 a zoom" style="--d:.3s"></div>
+  <div class="big a left" style="--d:.2s">01</div>
+  <div class="abs a" style="left:520px;top:290px;font-size:15px;font-weight:700;letter-spacing:4px;color:var(--c);--d:.35s">CHAPITRE 1</div>
+  <div class="title a right" style="top:322px;--d:.45s">Contexte</div>
+  <div class="bar a grow" style="--d:.7s"></div>
+  <div class="chips"><span class="a" style="--d:0.85s">La robotique mobile</span><span class="a" style="--d:1.00s">La boucle d’un robot autonome</span></div>
+  <div class="dots a fade" style="--d:1.2s"><i class="cur"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i></div>
+</section>
+
+<!-- 3 ======================================================= CONTEXTE -->
+<section class="slide" data-tr="push" data-sec="1">
+  <div class="kicker a fade">Contexte</div><h2 class="a">La robotique mobile dans l’entrepôt</h2><div class="rule a grow" style="--d:.2s"></div>
+  <ul class="clean abs" style="left:72px;top:180px;width:500px">
+    <li data-step="1" class="from-left">Les robots transportent, inventorient et desservent les postes de travail.</li>
+    <li data-step="2" class="from-left">Ils partagent l’espace avec des équipements <b>et des personnes</b>.</li>
+    <li data-step="3" class="from-left">Tester sur un robot réel est coûteux et risqué.</li>
+    <li data-step="4" class="from-left">La <b style="color:var(--cyan)">simulation</b> permet d’essayer, de répéter et de mesurer.</li>
+  </ul>
+  <img class="frame abs a right" src="{{corner.jpg}}" style="left:615px;top:175px;width:595px;--d:.3s">
+  <div class="abs a fade" style="left:615px;top:542px;width:595px;text-align:center;color:var(--muted);font-size:14px;--d:.8s">Notre entrepôt simulé sous Gazebo</div>
+</section>
+
+<!-- 4 ======================================================= BOUCLE -->
+<section class="slide" data-tr="fade" data-sec="1">
+  <div class="kicker a fade">Contexte</div><h2 class="a">Un robot autonome : une boucle</h2><div class="rule a grow" style="--d:.2s"></div>
+  <svg class="abs" style="left:0;top:0" width="1280" height="720" viewBox="0 0 1280 720" fill="none">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4fd1ff"/></marker></defs>
+    <g stroke="#4fd1ff" stroke-width="3">
+      <path data-step="1" class="flow" d="M375 281H525" marker-end="url(#ah)"/>
+      <path data-step="2" class="flow" d="M755 281H905" marker-end="url(#ah)"/>
+      <path data-step="3" class="flow" d="M1025 335V486H755" marker-end="url(#ah)"/>
+      <path data-step="4" class="flow" d="M525 486H255V335" marker-end="url(#ah)"/>
+    </g>
+  </svg>
+  <div class="node a zoom" style="left:150px;top:235px;--d:.2s">Perception<small>LiDAR · odométrie</small></div>
+  <div class="node" data-step="1" style="left:535px;top:235px">Décision<small>programme en C</small></div>
+  <div class="node" data-step="2" style="left:915px;top:235px">Action<small>roues motrices</small></div>
+  <div class="node" data-step="3" style="left:535px;top:440px;border-color:var(--green)">Environnement<small>entrepôt simulé</small></div>
+  <div class="abs" data-step="4" style="left:0;width:1280px;top:585px;text-align:center;font-size:22px;color:var(--muted)">La boucle se répète <b style="color:var(--ink)">10 fois par seconde</b>.</div>
+</section>
+
+<!-- ====================================================== CHAPITRE 2 -->
+<section class="slide chapter" data-tr="wipe" data-sec="2" style="--c:var(--orange)">
+  <div class="ring a zoom" style="--d:.15s"></div><div class="ring r2 a zoom" style="--d:.3s"></div>
+  <div class="big a left" style="--d:.2s">02</div>
+  <div class="abs a" style="left:520px;top:214px;font-size:15px;font-weight:700;letter-spacing:4px;color:var(--c);--d:.35s">CHAPITRE 2</div>
+  <div class="title a right" style="--d:.45s">Problématique<br>et objectifs</div>
+  <div class="bar a grow" style="--d:.7s"></div>
+  <div class="chips"><span class="a" style="--d:0.85s">La question posée</span><span class="a" style="--d:1.00s">Nos cinq objectifs</span></div>
+  <div class="dots a fade" style="--d:1.2s"><i class="done"></i><i class="cur"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i></div>
+</section>
+
+<!-- 5 ======================================================= PROBLEMATIQUE -->
+<section class="slide" id="problem" data-tr="zoom" data-sec="2">
+  <canvas class="abs" width="1280" height="720" style="left:0;top:0;opacity:.35"></canvas>
+  <div class="kicker a fade">Problématique</div>
+  <div class="abs a" style="left:130px;top:190px;width:1020px;text-align:center;font-size:40px;line-height:1.4;font-weight:800;--d:.3s">
+    Comment, avec un seul <span style="color:var(--cyan)">LiDAR 2D</span> et l’odométrie, permettre à un robot de
+    <span style="color:var(--orange)">repérer des objets</span>, de les <span style="color:var(--green)">rejoindre</span> et d’<span style="color:var(--yellow)">éviter les obstacles</span>&nbsp;?
+  </div>
+  <div class="card" data-step="1" style="left:190px;top:490px;width:280px;text-align:center"><h3>Pas de couleur</h3><p>ni de texture</p></div>
+  <div class="card" data-step="2" style="left:500px;top:490px;width:280px;text-align:center"><h3>Un seul plan</h3><p>à 24&nbsp;cm du sol</p></div>
+  <div class="card" data-step="3" style="left:810px;top:490px;width:280px;text-align:center"><h3>Obstacles mobiles</h3><p>ouvriers et chariot</p></div>
+</section>
+
+<!-- 6 ======================================================= OBJECTIFS -->
+<section class="slide" data-tr="push" data-sec="2">
+  <div class="kicker a fade">Objectifs</div><h2 class="a">Ce que nous voulions réaliser</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="card" data-step="1" style="left:72px;top:170px;width:362px;height:210px"><span class="num">1</span><h3 style="margin-top:16px">Construire le monde</h3><p>Un entrepôt réaliste sous Gazebo avec des obstacles mobiles.</p></div>
+  <div class="card" data-step="2" style="left:459px;top:170px;width:362px;height:210px"><span class="num">2</span><h3 style="margin-top:16px">Modéliser le robot</h3><p>Entraînement différentiel et LiDAR sur <b>360°</b>.</p></div>
+  <div class="card" data-step="3" style="left:846px;top:170px;width:362px;height:210px"><span class="num">3</span><h3 style="margin-top:16px">Connecter à ROS&nbsp;2</h3><p>Échanger capteurs et commandes à travers un pont.</p></div>
+  <div class="card" data-step="4" style="left:265px;top:405px;width:362px;height:210px"><span class="num">4</span><h3 style="margin-top:16px">Programmer en C</h3><p>Détecter, rejoindre, contourner et explorer.</p></div>
+  <div class="card" data-step="5" style="left:653px;top:405px;width:362px;height:210px"><span class="num">5</span><h3 style="margin-top:16px">Mesurer</h3><p>Évaluer le comportement avec des indicateurs objectifs.</p></div>
+</section>
+
+<!-- ====================================================== CHAPITRE 3 -->
+<section class="slide chapter" data-tr="cover" data-sec="3" style="--c:var(--green)">
+  <div class="ring a zoom" style="--d:.15s"></div><div class="ring r2 a zoom" style="--d:.3s"></div>
+  <div class="big a left" style="--d:.2s">03</div>
+  <div class="abs a" style="left:520px;top:214px;font-size:15px;font-weight:700;letter-spacing:4px;color:var(--c);--d:.35s">CHAPITRE 3</div>
+  <div class="title a right" style="--d:.45s">Technologies<br>utilisées</div>
+  <div class="bar a grow" style="--d:.7s"></div>
+  <div class="chips"><span class="a" style="--d:0.85s">ROS 2, Gazebo, C</span><span class="a" style="--d:1.00s">LiDAR et robot différentiel</span></div>
+  <div class="dots a fade" style="--d:1.2s"><i class="done"></i><i class="done"></i><i class="cur"></i><i class=""></i><i class=""></i><i class=""></i></div>
+</section>
+
+<!-- 7 ======================================================= TECHNOLOGIES -->
+<section class="slide" data-tr="wipe" data-sec="3">
+  <div class="kicker a fade">Technologies</div><h2 class="a">Les outils choisis</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="card a" style="left:72px;top:180px;width:266px;height:390px;--d:.3s;border-top:5px solid var(--blue)"><span class="chip">Intergiciel</span><h3 style="font-size:32px;margin:22px 0 14px">ROS&nbsp;2</h3><p><b>Lyrical Luth.</b><br>Nœuds, topics, publication et abonnement, fichiers de lancement.</p></div>
+  <div class="card a" style="left:360px;top:180px;width:266px;height:390px;--d:.45s;border-top:5px solid var(--orange)"><span class="chip">Simulateur</span><h3 style="font-size:32px;margin:22px 0 14px">Gazebo</h3><p><b>Sim 10.</b><br>Physique, capteurs simulés et mondes décrits au format SDF.</p></div>
+  <div class="card a" style="left:648px;top:180px;width:266px;height:390px;--d:.6s;border-top:5px solid var(--green)"><span class="chip">Langage</span><h3 style="font-size:32px;margin:22px 0 14px">C + rclc</h3><p><b>rclc 6.3.</b><br>Proche de l’embarqué ; portable vers micro-ROS.</p></div>
+  <div class="card a" style="left:936px;top:180px;width:272px;height:390px;--d:.75s;border-top:5px solid var(--cyan)"><span class="chip">Capteur</span><h3 style="font-size:32px;margin:22px 0 14px">LiDAR 2D</h3><p><b>360 mesures à 10&nbsp;Hz.</b><br>Portée de 0,1 à 10&nbsp;m.</p></div>
+  <div class="abs a fade" style="left:0;width:1280px;top:604px;text-align:center;color:var(--muted);font-size:17px;--d:1.1s">Ubuntu 26.04 · GCC 15 · CMake · Git et GitHub</div>
+</section>
+
+<!-- 8 ======================================================= PRINCIPES -->
+<section class="slide" data-tr="push" data-sec="3">
+  <div class="kicker a fade">Principes</div><h2 class="a">LiDAR et robot différentiel</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="card a left" style="left:72px;top:170px;width:556px;height:450px;--d:.25s">
+    <h3>Le LiDAR mesure des distances</h3><p>Chaque mesure (r<sub>i</sub>, θ<sub>i</sub>) devient un point autour du robot.</p>
+    <svg width="510" height="260" viewBox="0 0 510 260" style="margin-top:8px">
+      <g stroke="#4fd1ff" stroke-width="2" opacity=".55"><path class="flow" d="M255 200L120 70M255 200L175 45M255 200L255 38M255 200L335 45M255 200L392 70M255 200L440 130M255 200L70 130"/></g>
+      <g fill="#4fd1ff"><circle cx="120" cy="70" r="6"/><circle cx="175" cy="45" r="6"/><circle cx="255" cy="38" r="6"/><circle cx="335" cy="45" r="6"/><circle cx="392" cy="70" r="6"/><circle cx="440" cy="130" r="6"/><circle cx="70" cy="130" r="6"/></g>
+      <rect x="233" y="196" width="44" height="52" rx="8" fill="#eef4ff"/><circle cx="255" cy="206" r="10" fill="#2b86d9"/>
+    </svg>
+    <div style="font-size:26px;text-align:center;margin-top:12px;font-weight:700">x<sub>i</sub> = r<sub>i</sub> cos θ<sub>i</sub> &nbsp;&nbsp; y<sub>i</sub> = r<sub>i</sub> sin θ<sub>i</sub></div>
+  </div>
+  <div class="card a right" style="left:652px;top:170px;width:556px;height:450px;--d:.4s">
+    <h3>Deux roues motrices</h3><p>La différence de vitesse des roues fait tourner le robot.</p>
+    <svg width="510" height="260" viewBox="0 0 510 260" style="margin-top:8px">
+      <rect x="180" y="70" width="150" height="120" rx="18" fill="#eef4ff"/>
+      <rect x="205" y="42" width="80" height="24" rx="8" fill="#f8843f"/><rect x="205" y="194" width="80" height="24" rx="8" fill="#f8843f"/>
+      <path class="flow" d="M295 54H430" stroke="#f8843f" stroke-width="4" fill="none"/><path class="flow" d="M295 206H375" stroke="#f8843f" stroke-width="4" fill="none"/>
+      <path d="M430 54l-14-8v16zM375 206l-14-8v16z" fill="#f8843f"/>
+      <text x="440" y="60" fill="#eef4ff" font-size="20">ω<tspan baseline-shift="sub" font-size="14">d</tspan></text><text x="385" y="212" fill="#eef4ff" font-size="20">ω<tspan baseline-shift="sub" font-size="14">g</tspan></text>
+      <path d="M150 54V206" stroke="#93a6c6" stroke-width="2"/><text x="112" y="138" fill="#93a6c6" font-size="20">L</text>
+    </svg>
+    <div style="font-size:26px;text-align:center;margin-top:12px;font-weight:700">v = r(ω<sub>d</sub>+ω<sub>g</sub>)/2 &nbsp;&nbsp; ω = r(ω<sub>d</sub>−ω<sub>g</sub>)/L</div>
+  </div>
+</section>
+
+<!-- ====================================================== CHAPITRE 4 -->
+<section class="slide chapter" data-tr="wipe" data-sec="4" style="--c:var(--yellow)">
+  <div class="ring a zoom" style="--d:.15s"></div><div class="ring r2 a zoom" style="--d:.3s"></div>
+  <div class="big a left" style="--d:.2s">04</div>
+  <div class="abs a" style="left:520px;top:214px;font-size:15px;font-weight:700;letter-spacing:4px;color:var(--c);--d:.35s">CHAPITRE 4</div>
+  <div class="title a right" style="--d:.45s">Conception<br>et algorithmes</div>
+  <div class="bar a grow" style="--d:.7s"></div>
+  <div class="chips"><span class="a" style="--d:0.85s">Architecture</span><span class="a" style="--d:1.00s">Environnement et robot</span><span class="a" style="--d:1.15s">Détection et navigation</span></div>
+  <div class="dots a fade" style="--d:1.2s"><i class="done"></i><i class="done"></i><i class="done"></i><i class="cur"></i><i class=""></i><i class=""></i></div>
+</section>
+
+<!-- 9 ======================================================= ARCHITECTURE -->
+<section class="slide" data-tr="fade" data-sec="4">
+  <div class="kicker a fade">Conception</div><h2 class="a">Architecture logicielle</h2><div class="rule a grow" style="--d:.2s"></div>
+  <svg class="abs" style="left:0;top:0" width="1280" height="720" viewBox="0 0 1280 720" fill="none">
+    <g data-step="1" stroke="#22d3a5" stroke-width="3"><path class="flow" d="M320 296H505"/><path d="M505 296l-12-7v14z" fill="#22d3a5"/><path d="M320 296l12-7v14z" fill="#22d3a5"/></g>
+    <g data-step="2"><path class="flow" d="M715 266H925" stroke="#4fd1ff" stroke-width="3"/><path d="M930 266l-13-7v14z" fill="#4fd1ff"/><text x="822" y="250" fill="#4fd1ff" font-size="17" text-anchor="middle">/lidar/scan · /odom</text></g>
+    <g data-step="3"><path class="flow" d="M930 328H720" stroke="#f8843f" stroke-width="3"/><path d="M715 328l13-7v14z" fill="#f8843f"/><text x="822" y="356" fill="#f8843f" font-size="17" text-anchor="middle">/cmd_vel</text></g>
+    <g data-step="4" stroke="#f6c344" stroke-width="3"><path class="flow" d="M580 346V478"/><path class="flow" d="M640 478V346"/><path d="M580 484l-7-13h14zM640 340l-7 13h14z" fill="#f6c344"/>
+      <text x="565" y="418" fill="#f6c344" stroke="none" font-size="17" text-anchor="end">positions</text><text x="655" y="418" fill="#f6c344" stroke="none" font-size="17">vitesses</text></g>
+  </svg>
+  <div class="node a zoom" style="left:110px;top:250px;--d:.2s;border-color:var(--green)">Gazebo<small>entrepôt, robot, capteurs</small></div>
+  <div class="node a zoom" style="left:505px;top:250px;--d:.35s">ros_gz_bridge<small>traduction des messages</small></div>
+  <div class="node" data-step="2" style="left:935px;top:250px;border-color:var(--cyan)">object_seeker<small>nœud C · décision</small></div>
+  <div class="node" data-step="4" style="left:505px;top:486px;border-color:var(--yellow)">traffic<small>nœud C · ouvriers et chariot</small></div>
+  <div class="abs" data-step="5" style="left:800px;top:500px;width:400px;font-size:18px;color:var(--muted);line-height:1.6">Le programme de décision ne reçoit que le <b style="color:var(--ink)">LiDAR</b> et l’<b style="color:var(--ink)">odométrie</b> : aucune position « magique » du simulateur.</div>
+</section>
+
+<!-- 10 ====================================================== ENVIRONNEMENT -->
+<section class="slide" data-tr="zoom" data-sec="4">
+  <div class="kicker a fade">Conception</div><h2 class="a">L’environnement : 20 × 14 m</h2><div class="rule a grow" style="--d:.2s"></div>
+  <img class="frame abs a zoom" src="{{top.jpg}}" style="left:72px;top:142px;width:756px;--d:.2s">
+  <svg class="abs" style="left:72px;top:142px" width="756" height="520" viewBox="0 0 960 660" fill="none" stroke-width="5">
+    <g data-step="1" stroke="#4fd1ff"><rect x="196" y="522" width="221" height="58" rx="8"/><rect x="196" y="407" width="221" height="58" rx="8"/><rect x="196" y="195" width="221" height="58" rx="8"/><rect x="196" y="80" width="221" height="58" rx="8"/><rect x="543" y="522" width="221" height="58" rx="8"/><rect x="543" y="407" width="221" height="58" rx="8"/><rect x="543" y="195" width="221" height="58" rx="8"/><rect x="543" y="80" width="221" height="58" rx="8"/></g>
+    <g data-step="2" stroke="#f6c344"><circle cx="265" cy="282" r="24"/><circle cx="241" cy="168" r="24"/><circle cx="690" cy="377" r="24"/></g>
+    <g data-step="3" stroke="#22d3a5"><circle cx="175" cy="422" r="17"/><circle cx="175" cy="238" r="17"/><circle cx="785" cy="422" r="17"/><circle cx="785" cy="238" r="17"/><circle cx="874" cy="189" r="36"/><circle cx="884" cy="123" r="36"/><circle cx="95" cy="546" r="36"/><circle cx="86" cy="105" r="36"/><circle cx="480" cy="593" r="22"/><circle cx="480" cy="67" r="22"/></g>
+  </svg>
+  <div class="card" data-step="1" style="left:860px;top:148px;width:348px;border-left:5px solid var(--cyan)"><h3>8 rayonnages</h3><p>Cartons sur palettes, allées de 1,6 à 3,6&nbsp;m.</p></div>
+  <div class="card" data-step="2" style="left:860px;top:282px;width:348px;border-left:5px solid var(--yellow)"><h3>Éléments mobiles</h3><p>2 ouvriers et 1 chariot ; ils s’arrêtent si le robot est devant eux.</p></div>
+  <div class="card" data-step="3" style="left:860px;top:416px;width:348px;border-left:5px solid var(--green)"><h3>Objets à trouver</h3><p>Poteaux, piles de palettes et fûts.</p></div>
+  <div class="card" data-step="4" style="left:860px;top:536px;width:348px;border-left:5px solid var(--orange)"><h3>Généré par script</h3><p>L’agencement se modifie dans un seul fichier.</p></div>
+</section>
+
+<!-- 11 ====================================================== ROBOT -->
+<section class="slide" data-tr="push" data-sec="4">
+  <div class="kicker a fade">Conception</div><h2 class="a">Le robot simulé</h2><div class="rule a grow" style="--d:.2s"></div>
+  <img class="frame abs a left" src="{{chase.jpg}}" style="left:72px;top:170px;width:640px;--d:.25s">
+  <div class="card" data-step="1" style="left:750px;top:170px;width:458px"><h3>Châssis</h3><p><b>0,50 × 0,32 m</b>, 5 kg, avec une roue libre à l’arrière.</p></div>
+  <div class="card" data-step="2" style="left:750px;top:283px;width:458px"><h3>Roues motrices</h3><p>Rayon <b>0,1 m</b>, écartement <b>0,4 m</b>.</p></div>
+  <div class="card" data-step="3" style="left:750px;top:396px;width:458px"><h3>LiDAR</h3><p>À <b>0,24 m</b> du sol, 360°, 10 balayages par seconde.</p></div>
+  <div class="card" data-step="4" style="left:750px;top:509px;width:458px"><h3>Vitesses maximales</h3><p><b>0,4 m/s</b> en translation, <b>0,9 rad/s</b> en rotation.</p></div>
+</section>
+
+<!-- 12 ====================================================== ALGORITHME -->
+<section class="slide" data-tr="wipe" data-sec="4">
+  <div class="kicker a fade">Algorithmes</div><h2 class="a">À chaque balayage, quatre étapes</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="card" data-step="1" style="left:72px;top:205px;width:262px;height:230px"><span class="num">1</span><h3 style="margin-top:18px;font-size:26px">Détecter</h3><p>Regrouper les points voisins et garder les petits groupes isolés.</p></div>
+  <div class="card" data-step="2" style="left:363px;top:205px;width:262px;height:230px"><span class="num">2</span><h3 style="margin-top:18px;font-size:26px">Suivre</h3><p>Mémoriser chaque objet et écarter ceux qui bougent.</p></div>
+  <div class="card" data-step="3" style="left:654px;top:205px;width:262px;height:230px"><span class="num">3</span><h3 style="margin-top:18px;font-size:26px">Naviguer</h3><p>Choisir le cap libre le plus proche de la direction du but.</p></div>
+  <div class="card" data-step="4" style="left:945px;top:205px;width:263px;height:230px"><span class="num">4</span><h3 style="margin-top:18px;font-size:26px">Explorer</h3><p>Sans objet en vue, aller vers les zones peu visitées.</p></div>
+  <div class="abs" data-step="5" style="left:72px;top:480px;width:1136px;height:140px">
+    <svg width="1136" height="140" viewBox="0 0 1136 140" fill="none" font-size="19" font-weight="700">
+      <g stroke-width="3"><rect x="120" y="40" width="220" height="60" rx="30" stroke="#2b86d9" fill="#131e33"/><rect x="460" y="40" width="220" height="60" rx="30" stroke="#f8843f" fill="#131e33"/><rect x="800" y="40" width="220" height="60" rx="30" stroke="#22d3a5" fill="#131e33"/></g>
+      <g fill="#eef4ff" text-anchor="middle"><text x="230" y="77">Recherche</text><text x="570" y="77">Approche</text><text x="910" y="77">Pause 2 s</text></g>
+      <g stroke="#93a6c6" stroke-width="2"><path class="flow" d="M345 70H450"/><path class="flow" d="M685 70H790"/><path class="flow" d="M910 105V128H230V108"/></g>
+      <path d="M458 70l-13-7v14zM798 70l-13-7v14zM230 102l-7 13h14z" fill="#93a6c6"/>
+      <g fill="#93a6c6" font-size="14" font-weight="500" text-anchor="middle"><text x="400" y="58">objet confirmé</text><text x="740" y="58">atteint</text></g>
+    </svg>
+  </div>
+</section>
+
+<!-- 13 ====================================================== DETECTION -->
+<section class="slide" id="detect" data-tr="fade" data-sec="4">
+  <div class="kicker a fade">Algorithmes · 1</div><h2 class="a">Détecter un objet</h2><div class="rule a grow" style="--d:.2s"></div>
+  <canvas class="abs a zoom" width="1120" height="1000" style="left:72px;top:142px;width:582px;height:520px;--d:.2s;border-radius:14px;background:#070c16;border:1px solid var(--line)"></canvas>
+  <div class="abs a fade" style="left:84px;top:624px;font-size:13px;color:var(--muted);background:#070c16;padding:4px 8px;border-radius:6px;--d:1s">Balayage réel enregistré à t = 17 s</div>
+  <div class="card" data-step="1" style="left:690px;top:150px;width:518px;padding:14px 22px"><h3>Regrouper</h3><p>Deux points voisins sont liés s’ils sont à moins de <b>0,25 m</b>.</p></div>
+  <div class="card" data-step="2" style="left:690px;top:250px;width:518px;padding:14px 22px"><h3>Taille</h3><p>Au moins 3 points, largeur entre <b>0,10</b> et <b>1,50 m</b>.</p></div>
+  <div class="card" data-step="3" style="left:690px;top:350px;width:518px;padding:14px 22px"><h3>Entièrement visible</h3><p>De chaque côté, la mesure voisine est plus loin d’au moins <b>0,30 m</b>.</p></div>
+  <div class="card" data-step="4" style="left:690px;top:450px;width:518px;padding:14px 22px"><h3>Isolé</h3><p>Aucun autre point à moins de <b>0,45 m</b>.</p></div>
+  <div class="card" data-step="5" style="left:690px;top:550px;width:518px;padding:14px 22px;border-color:var(--orange)"><h3 style="color:var(--orange)">→ C’est un objet</h3><p>Ici un poteau, à 2 m devant le robot.</p></div>
+</section>
+
+<!-- 14 ====================================================== MOBILES -->
+<section class="slide" id="moving" data-tr="push" data-sec="4">
+  <div class="kicker a fade">Algorithmes · 2</div><h2 class="a">Fixe ou mobile&nbsp;?</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="card a left" style="left:72px;top:170px;width:620px;height:450px;--d:.2s">
+    <svg width="576" height="410" viewBox="0 0 576 410">
+      <g stroke="#243352"><path d="M0 135H576M0 300H576"/></g>
+      <text x="0" y="30" fill="#22d3a5" font-size="20" font-weight="700">Objet fixe → confirmé</text>
+      <circle cx="288" cy="82" r="22" fill="#22d3a5"/><circle cx="288" cy="82" r="22" fill="none" stroke="#22d3a5" stroke-width="3"><animate attributeName="r" values="22;48" dur="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0" dur="1.6s" repeatCount="indefinite"/></circle>
+      <text x="0" y="175" fill="#ff6b6b" font-size="20" font-weight="700">Ouvrier → ignoré</text>
+      <g><circle cy="236" r="22" fill="#ff6b6b"><animate attributeName="cx" values="60;516;60" dur="6s" repeatCount="indefinite"/></circle></g>
+      <text x="0" y="340" fill="#4fd1ff" font-size="20" font-weight="700">Robot</text>
+      <rect x="264" y="350" width="48" height="40" rx="8" fill="#eef4ff"/>
+    </svg>
+  </div>
+  <div class="card" data-step="1" style="left:720px;top:170px;width:488px"><h3>Vitesse apparente</h3><p>Mesurée sur 1,5 s : au-delà de <b>0,22 m/s</b>, l’élément est marqué mobile.</p></div>
+  <div class="card" data-step="2" style="left:720px;top:310px;width:488px"><h3>Confirmation</h3><p>Il faut <b>2 s d’immobilité</b> avant de le prendre comme but.</p></div>
+  <div class="card" data-step="3" style="left:720px;top:450px;width:488px;border-color:var(--yellow)"><h3 style="color:var(--yellow)">Le piège</h3><p>Les ouvriers s’arrêtent devant le robot. On décide donc à plus de <b>1,6 m</b>.</p></div>
+</section>
+
+<!-- 15 ====================================================== NAVIGATION -->
+<section class="slide" id="nav" data-tr="zoom" data-sec="4">
+  <div class="kicker a fade">Algorithmes · 3</div><h2 class="a">Choisir le bon cap</h2><div class="rule a grow" style="--d:.2s"></div>
+  <canvas class="abs a zoom" width="1120" height="1000" style="left:72px;top:142px;width:582px;height:520px;--d:.2s;border-radius:14px;background:#070c16;border:1px solid var(--line)"></canvas>
+  <div class="card" data-step="1" style="left:690px;top:155px;width:518px"><h3>1. Tester tous les 5°</h3><p>Pour chaque cap, la distance libre dans un couloir de la largeur du robot.</p><p style="font-size:21px;color:var(--ink);margin-top:8px">d(h) = min { x′ : x′ &gt; 0, |y′| &lt; w }</p></div>
+  <div class="card" data-step="2" style="left:690px;top:340px;width:518px;border-color:var(--yellow)"><h3 style="color:var(--yellow)">2. La route directe est bouchée</h3><p>La direction de l’objet n’offre pas assez de place.</p></div>
+  <div class="card" data-step="3" style="left:690px;top:465px;width:518px;border-color:var(--orange)"><h3 style="color:var(--orange)">3. Meilleur compromis</h3><p>Parmi les caps libres, on minimise :</p><p style="font-size:21px;color:var(--ink);margin-top:8px">J(h) = |h − h<sub>but</sub>| + 0,3 |h − h<sub>préc</sub>|</p></div>
+</section>
+
+<!-- ====================================================== CHAPITRE 5 -->
+<section class="slide chapter" data-tr="cover" data-sec="5" style="--c:var(--blue)">
+  <div class="ring a zoom" style="--d:.15s"></div><div class="ring r2 a zoom" style="--d:.3s"></div>
+  <div class="big a left" style="--d:.2s">05</div>
+  <div class="abs a" style="left:520px;top:214px;font-size:15px;font-weight:700;letter-spacing:4px;color:var(--c);--d:.35s">CHAPITRE 5</div>
+  <div class="title a right" style="--d:.45s">Réalisation<br>et démonstration</div>
+  <div class="bar a grow" style="--d:.7s"></div>
+  <div class="chips"><span class="a" style="--d:0.85s">Le code en C</span><span class="a" style="--d:1.00s">Le robot en action</span><span class="a" style="--d:1.15s">La trajectoire</span></div>
+  <div class="dots a fade" style="--d:1.2s"><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="cur"></i><i class=""></i></div>
+</section>
+
+<!-- 16 ====================================================== CODE -->
+<section class="slide" id="code" data-tr="push" data-sec="5">
+  <div class="kicker a fade">Réalisation</div><h2 class="a">Le cœur de l’évitement, en C</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="card a left" style="left:72px;top:160px;width:800px;height:470px;padding:22px 6px;--d:.25s"><pre><div><span class="k">static float</span> free_distance(<span class="k">float</span> heading, <span class="k">float</span> half_width)</div><div>{</div><div>    <span class="k">float</span> c = cosf(heading), s = sinf(heading), nearest = <span class="n">8.0f</span>;</div><div>    <span class="k">for</span> (<span class="k">int</span> i = <span class="n">0</span>; i &lt; beams; i++) {</div><div>        <span class="k">if</span> (!valid[i])</div><div>            <span class="k">continue</span>;</div><div>        <span class="k">float</span> x =  c * hit[i].x + s * hit[i].y;</div><div>        <span class="k">float</span> y = -s * hit[i].x + c * hit[i].y;</div><div>        <span class="k">if</span> (x &gt; <span class="n">0.0f</span> &amp;&amp; x &lt; nearest &amp;&amp; fabsf(y) &lt; half_width)</div><div>            nearest = x;</div><div>    }</div><div>    <span class="k">return</span> nearest;</div><div>}</div></pre></div>
+  <div class="card" data-step="1" data-lines="3,4,5,6" style="left:896px;top:200px;width:312px"><h3>Chaque mesure</h3><p>On parcourt les points valides du balayage.</p></div>
+  <div class="card" data-step="2" data-lines="7,8" style="left:896px;top:340px;width:312px"><h3>Rotation</h3><p>Le point est exprimé dans l’axe du cap testé.</p></div>
+  <div class="card" data-step="3" data-lines="9,10,12" style="left:896px;top:480px;width:312px"><h3>Couloir</h3><p>On garde l’obstacle le plus proche devant.</p></div>
+</section>
+
+<!-- 17 ====================================================== DEMO -->
+<section class="slide" id="demo" data-tr="cover" data-sec="5">
+  <div class="kicker a fade">Démonstration</div><h2 class="a">Le robot en action</h2><div class="rule a grow" style="--d:.2s"></div>
+  <img class="frame abs a zoom" data-gif src="{{drive.gif}}" style="left:128px;top:148px;width:1024px;height:448px;--d:.3s">
+  <div class="abs a" style="left:0;width:1280px;top:614px;text-align:center;font-size:17px;color:var(--muted);--d:.7s">À gauche, la caméra qui suit le robot ; à droite, ce que voit le LiDAR. Le cercle <b style="color:var(--orange)">orange</b> marque l’objet visé.</div>
+</section>
+
+<!-- 18 ====================================================== TRAJECTOIRE -->
+<section class="slide" id="route" data-tr="fade" data-sec="5">
+  <div class="kicker a fade">Démonstration</div><h2 class="a">La trajectoire réelle d’un essai</h2><div class="rule a grow" style="--d:.2s"></div>
+  <img class="frame abs a fade" src="{{top.jpg}}" style="left:72px;top:142px;width:756px;--d:.2s">
+  <svg class="abs" style="left:72px;top:142px" width="756" height="520" viewBox="0 0 960 660" fill="none"><polyline stroke="#4fd1ff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/><g class="marks"></g><circle class="bot" r="13" fill="#fff" stroke="#2b86d9" stroke-width="6"/></svg>
+  <div class="card" style="left:870px;top:190px;width:338px;text-align:center"><p>Temps simulé</p><div class="clock" style="font-size:62px;font-weight:850">0 s</div></div>
+  <div class="card" style="left:870px;top:350px;width:338px;text-align:center"><p>Objets atteints</p><div class="count" style="font-size:62px;font-weight:850;color:var(--green)">0</div></div>
+  <div class="abs a" style="left:870px;top:520px;width:338px;font-size:16px;color:var(--muted);line-height:1.6;--d:.5s">2 poteaux, 2 piles de palettes et 2 fûts. Tracé rejoué à partir des positions enregistrées.</div>
+</section>
+
+<!-- ====================================================== CHAPITRE 6 -->
+<section class="slide chapter" data-tr="wipe" data-sec="6" style="--c:var(--red)">
+  <div class="ring a zoom" style="--d:.15s"></div><div class="ring r2 a zoom" style="--d:.3s"></div>
+  <div class="big a left" style="--d:.2s">06</div>
+  <div class="abs a" style="left:520px;top:214px;font-size:15px;font-weight:700;letter-spacing:4px;color:var(--c);--d:.35s">CHAPITRE 6</div>
+  <div class="title a right" style="--d:.45s">Résultats<br>et perspectives</div>
+  <div class="bar a grow" style="--d:.7s"></div>
+  <div class="chips"><span class="a" style="--d:0.85s">Mesures et indicateurs</span><span class="a" style="--d:1.00s">Difficultés</span><span class="a" style="--d:1.15s">Limites et conclusion</span></div>
+  <div class="dots a fade" style="--d:1.2s"><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="cur"></i></div>
+</section>
+
+<!-- 19 ====================================================== RESULTATS -->
+<section class="slide" id="results" data-tr="zoom" data-sec="6">
+  <div class="kicker a fade">Résultats</div><h2 class="a">Essai de 8 minutes de temps simulé</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="card a" style="left:72px;top:170px;width:266px;text-align:center;--d:.25s"><div style="font-size:66px;font-weight:850;color:var(--cyan)"><span data-count="148">0</span><small style="font-size:28px"> m</small></div><p>parcourus</p></div>
+  <div class="card a" style="left:362px;top:170px;width:266px;text-align:center;--d:.4s"><div style="font-size:66px;font-weight:850;color:var(--green)"><span data-count="15">0</span></div><p>objets signalés</p></div>
+  <div class="card a" style="left:652px;top:170px;width:266px;text-align:center;--d:.55s"><div style="font-size:66px;font-weight:850;color:var(--yellow)"><span data-count="0">0</span></div><p>contact</p></div>
+  <div class="card a" style="left:942px;top:170px;width:266px;text-align:center;--d:.7s"><div style="font-size:66px;font-weight:850;color:var(--orange)"><span data-count="2.3" data-dec="1">0</span><small style="font-size:28px"> cm</small></div><p>marge minimale</p></div>
+  <div class="abs" data-step="1" style="left:72px;top:372px;font-size:20px;font-weight:700">Que sont les 15 objets signalés&nbsp;?</div>
+  <div class="abs" data-step="1" style="left:72px;top:420px;width:1136px;height:58px;display:flex;border-radius:14px;overflow:hidden;font-weight:800;font-size:19px;color:#04121f">
+    <div style="flex:4;background:#4fd1ff;display:flex;align-items:center;justify-content:center">4 poteaux</div>
+    <div style="flex:4;background:#22d3a5;display:flex;align-items:center;justify-content:center;border-left:3px solid var(--bg)">4 piles</div>
+    <div style="flex:3;background:#f6c344;display:flex;align-items:center;justify-content:center;border-left:3px solid var(--bg)">3 fûts</div>
+    <div style="flex:4;background:#f8843f;display:flex;align-items:center;justify-content:center;border-left:3px solid var(--bg)">4 bouts de rayonnage</div>
+  </div>
+  <div class="card" data-step="2" style="left:72px;top:515px;width:556px;border-left:5px solid var(--green)"><h3>Tous fixes et réels</h3><p>Chaque position est à moins de 0,2 m d’un élément fixe. Aucun ouvrier.</p></div>
+  <div class="card" data-step="3" style="left:652px;top:515px;width:556px;border-left:5px solid var(--orange)"><h3>Limite observée</h3><p>Vu de face, un bout de rayonnage ressemble à une caisse isolée.</p></div>
+</section>
+
+<!-- 20 ====================================================== INDICATEURS -->
+<section class="slide" data-tr="push" data-sec="6">
+  <div class="kicker a fade">Résultats</div><h2 class="a">Indicateurs de bon fonctionnement</h2><div class="rule a grow" style="--d:.2s"></div>
+  <img class="frame abs a zoom" src="{{etat.png}}" style="left:186px;top:150px;height:465px;--d:.3s">
+  <div class="abs a fade" style="left:0;width:1280px;top:632px;text-align:center;font-size:15px;color:var(--muted);--d:.8s">Mesures d’un essai enregistré de 170 s</div>
+</section>
+
+<!-- 21 ====================================================== DIFFICULTES -->
+<section class="slide" data-tr="wipe" data-sec="6">
+  <div class="kicker a fade">Retour d’expérience</div><h2 class="a">Difficultés et solutions</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="card" data-step="1" style="left:72px;top:170px;width:556px;height:210px"><h3 style="color:var(--red)">Le robot se perdait</h3><p>Odométrie fausse de <b>3,7 m</b> : les roues cylindriques touchaient le sol sur toute leur largeur.</p><p style="margin-top:14px;color:var(--green)"><b style="color:var(--green)">→</b> Contact sphérique : dérive d’environ 1 cm.</p></div>
+  <div class="card" data-step="2" style="left:652px;top:170px;width:556px;height:210px"><h3 style="color:var(--red)">Un choc avec le chariot élévateur</h3><p>Ses fourches passaient au-dessus du plan du LiDAR.</p><p style="margin-top:14px;color:var(--green)">→ Fourches placées à la hauteur du balayage.</p></div>
+  <div class="card" data-step="3" style="left:72px;top:405px;width:556px;height:210px"><h3 style="color:var(--red)">Des ouvriers « objets »</h3><p>Immobiles devant le robot, ils semblaient fixes.</p><p style="margin-top:14px;color:var(--green)">→ Décision à plus de 1,6 m et mémorisation du mouvement.</p></div>
+  <div class="card" data-step="4" style="left:652px;top:405px;width:556px;height:210px"><h3 style="color:var(--red)">Des mesures incohérentes</h3><p>Une ancienne simulation tournait encore et publiait sur les mêmes topics.</p><p style="margin-top:14px;color:var(--green)">→ Vérifier et arrêter les processus restants.</p></div>
+</section>
+
+<!-- 22 ====================================================== PERSPECTIVES -->
+<section class="slide" data-tr="push" data-sec="6">
+  <div class="kicker a fade">Bilan</div><h2 class="a">Limites et perspectives</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="card a left" style="left:72px;top:170px;width:556px;height:450px;--d:.25s"><h3 style="color:var(--orange);font-size:25px;margin-bottom:26px">Limites</h3>
+    <ul class="clean"><li data-step="1">Obstacles sous 24 cm invisibles.</li><li data-step="2">Un bout de rayonnage peut passer pour un objet.</li><li data-step="3">Aucune carte : la mémoire s’efface à l’arrêt.</li><li data-step="4">Validé en simulation, pas sur un robot réel.</li></ul></div>
+  <div class="card a right" style="left:652px;top:170px;width:556px;height:450px;--d:.4s"><h3 style="color:var(--green);font-size:25px;margin-bottom:26px">Perspectives</h3>
+    <ul class="clean"><li data-step="5">Cartographier avec <b>SLAM Toolbox</b>.</li><li data-step="6">Planifier les trajets avec <b>Nav2</b>.</li><li data-step="7">Ajouter une <b>caméra</b> pour reconnaître les objets.</li><li data-step="8">Porter le programme C sur un <b>robot réel</b>.</li></ul></div>
+</section>
+
+<!-- 23 ====================================================== CONCLUSION -->
+<section class="slide" data-tr="fade" data-sec="6">
+  <div class="kicker a fade">Conclusion</div><h2 class="a">Ce qu’il faut retenir</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="abs" data-step="1" style="left:120px;top:185px;display:flex;gap:28px;align-items:center"><span class="num">1</span><div style="font-size:26px">Une chaîne complète : <b>monde, robot, communication et décision</b>.</div></div>
+  <div class="abs" data-step="2" style="left:120px;top:275px;display:flex;gap:28px;align-items:center"><span class="num">2</span><div style="font-size:26px">Un comportement autonome écrit en <b>C</b>, avec un <b>seul capteur</b>.</div></div>
+  <div class="abs" data-step="3" style="left:120px;top:365px;display:flex;gap:28px;align-items:center"><span class="num">3</span><div style="font-size:26px">Des résultats <b>mesurés</b> : aucun contact pendant les essais finaux.</div></div>
+  <div class="card" data-step="4" style="left:120px;top:490px;width:1040px;text-align:center;border-color:var(--blue)"><p>Code source</p><div style="font-size:24px;font-weight:700;color:var(--cyan);margin-top:6px">github.com/mressid/lidar-warehouse-robot</div></div>
+</section>
+
+<!-- 24 ====================================================== QUESTIONS -->
+<section class="slide" id="end" data-tr="zoom">
+  <canvas width="1280" height="720" style="position:absolute;left:0;top:0"></canvas>
+  <div class="abs a zoom" style="left:0;width:1280px;top:260px;text-align:center;font-size:96px;font-weight:850;--d:.3s">Questions&nbsp;?</div>
+  <div class="abs a" style="left:0;width:1280px;top:410px;text-align:center;font-size:21px;color:var(--muted);--d:.7s">Amine Essid · Bachir Trabelsi · Majdi Dridi</div>
+</section>
+
+<div id="progress"></div>
+</div>
+
+<script>
+const DATA = {{DATA}};
+const stage = document.getElementById('stage');
+const slides = [...document.querySelectorAll('.slide')];
+const SECTIONS = ['Contexte','Objectifs','Technologies','Conception','Réalisation','Résultats'];
+const query = new URLSearchParams(location.search);
+const SHOT = query.has('shot');
+let cur = -1, step = 0, rafs = [], timers = [];
+
+/* footer with the current part of the plan */
+slides.forEach((s, i) => {
+  if (s.id === 'title' || s.id === 'end' || s.classList.contains('chapter')) return;
+  const sec = +s.dataset.sec, f = document.createElement('div');
+  f.className = 'foot';
+  f.innerHTML = SECTIONS.map((n, k) => `<span class="${k + 1 === sec ? 'cur' : ''}">${n}</span>`).join('') + `<em>${i + 1} / ${slides.length}</em>`;
+  s.appendChild(f);
+});
+
+function fit() {
+  const k = Math.min(innerWidth / 1280, innerHeight / 720);
+  stage.style.transform = `scale(${k}) translate(-50%,-50%)`;
+}
+addEventListener('resize', fit); fit();
+
+const stepsOf = s => Math.max(0, ...[...s.querySelectorAll('[data-step]')].map(e => +e.dataset.step));
+const loop = fn => { if (SHOT) { fn(1e9); return; } let t0; const f = t => { t0 ??= t; if (fn(t - t0) !== false) rafs.push(requestAnimationFrame(f)); }; rafs.push(requestAnimationFrame(f)); };
+function stopAll() { rafs.forEach(cancelAnimationFrame); timers.forEach(clearTimeout); rafs = []; timers = []; }
+
+function applyStep() {
+  const s = slides[cur];
+  s.querySelectorAll('[data-step]').forEach(e => e.classList.toggle('on', +e.dataset.step <= step));
+  hooks[s.id]?.step?.(s, step);
+}
+
+function go(i, atEnd) {
+  i = Math.max(0, Math.min(slides.length - 1, i));
+  if (i === cur) return;
+  stopAll();
+  const prev = slides[cur], next = slides[i], back = i < cur;
+  slides.forEach(s => s.classList.remove('active', 'leaving', 't-push-out', 't-fade', 't-push', 't-zoom', 't-wipe', 't-cover'));
+  stage.classList.toggle('back', back);
+  const tr = next.dataset.tr;
+  if (prev) { prev.classList.add('leaving'); if (tr === 'push') prev.classList.add('t-push-out'); }
+  void next.offsetWidth; /* restart animations */
+  next.classList.add('active', 't-' + tr);
+  cur = i;
+  step = atEnd ? stepsOf(next) : 0;
+  hooks[next.id]?.enter?.(next);
+  next.classList.add('instant');
+  applyStep();
+  void next.offsetWidth;
+  next.classList.remove('instant');
+  document.getElementById('progress').style.width = (i / (slides.length - 1) * 100) + '%';
+  history.replaceState(null, '', location.search + '#' + (i + 1));
+}
+const forward = () => { if (step < stepsOf(slides[cur])) { step++; applyStep(); } else go(cur + 1); };
+const backward = () => { if (step > 0) { step--; applyStep(); } else go(cur - 1, true); };
+
+/* ---------------------------------------------------------------- canvases */
+function radar(canvas, cx, cy, R, strong, robot = true) {
+  const g = canvas.getContext('2d');
+  const blips = Array.from({length: 26}, (_, i) => ({a: (i * 2.39996) % (Math.PI * 2), r: .25 + ((i * 37) % 70) / 100}));
+  loop(t => {
+    const a = SHOT ? 5.6 : (t / 1000 * 1.25) % (Math.PI * 2);
+    g.clearRect(0, 0, 1280, 720);
+    g.lineWidth = 1.5; g.strokeStyle = `rgba(79,209,255,${.16 * strong})`;
+    for (let k = 1; k <= 4; k++) { g.beginPath(); g.arc(cx, cy, R * k / 4, 0, 7); g.stroke(); }
+    g.beginPath(); g.moveTo(cx - R, cy); g.lineTo(cx + R, cy); g.moveTo(cx, cy - R); g.lineTo(cx, cy + R); g.stroke();
+    for (let k = 0; k < 40; k++) {
+      g.fillStyle = `rgba(79,209,255,${(1 - k / 40) * .075 * strong})`;
+      g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R, a - (k + 1) * .03, a - k * .03); g.fill();
+    }
+    blips.forEach(b => {
+      const age = ((a - b.a) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+      g.fillStyle = `rgba(79,209,255,${Math.max(.07, 1 - age / 4) * strong})`;
+      g.beginPath(); g.arc(cx + Math.cos(b.a) * R * b.r, cy + Math.sin(b.a) * R * b.r, 4.5, 0, 7); g.fill();
+    });
+    if (robot) {
+      g.fillStyle = '#eef4ff'; g.fillRect(cx - 17, cy - 22, 34, 44);
+      g.fillStyle = '#2b86d9'; g.beginPath(); g.arc(cx, cy - 6, 9, 0, 7); g.fill();
+    }
+    return true;
+  });
+}
+
+/* real scans: robot in the middle, forward = up */
+const points = scan => scan.r.map((r, i) => { const a = scan.a0 + i * scan.inc; return r ? {x: r * Math.cos(a), y: r * Math.sin(a), r} : null; });
+const view = (k, cx, cy) => (x, y) => [cx - y * k, cy - x * k];
+function base(g, to, k, pts, upto) {
+  g.clearRect(0, 0, 1120, 1000);
+  g.strokeStyle = '#1d2a44'; g.lineWidth = 2; g.fillStyle = '#5d7095'; g.font = '22px sans-serif';
+  const [cx, cy] = to(0, 0);
+  for (let r = 1; r <= 4; r++) { g.beginPath(); g.arc(cx, cy, r * k, 0, 7); g.stroke(); g.fillText(r + ' m', cx + 8, cy - r * k + 24); }
+  g.fillStyle = '#4fd1ff';
+  pts.slice(0, upto).forEach(p => { if (!p) return; const [u, v] = to(p.x, p.y); g.beginPath(); g.arc(u, v, 5, 0, 7); g.fill(); });
+  g.fillStyle = '#eef4ff'; g.fillRect(cx - .16 * k, cy - .17 * k, .32 * k, .5 * k);
+  g.fillStyle = '#2b86d9'; g.beginPath(); const [a, b] = to(.34, 0); g.moveTo(a, b); g.lineTo(cx + .14 * k, cy - .05 * k); g.lineTo(cx - .14 * k, cy - .05 * k); g.fill();
+}
+
+function drawDetect(s, n) {
+  const g = s.querySelector('canvas').getContext('2d'), k = 190, to = view(k, 560, 680);
+  const scan = DATA.scan, pts = points(scan);
+  const tx = scan.dist * Math.cos(scan.goal), ty = scan.dist * Math.sin(scan.goal);
+  const obj = pts.filter(p => p && Math.hypot(p.x - tx, p.y - ty) < .3);
+  const mx = obj.reduce((a, p) => a + p.x, 0) / obj.length, my = obj.reduce((a, p) => a + p.y, 0) / obj.length;
+  const [u, v] = to(mx, my);
+  const draw = () => {
+    if (n >= 1) { g.strokeStyle = '#4fd1ff88'; g.lineWidth = 6; let last = null;
+      pts.forEach(p => { if (p && last && Math.hypot(p.x - last.x, p.y - last.y) < .25) { g.beginPath(); g.moveTo(...to(last.x, last.y)); g.lineTo(...to(p.x, p.y)); g.stroke(); } last = p; }); }
+    g.fillStyle = '#f8843f'; if (n >= 2) obj.forEach(p => { g.beginPath(); g.arc(...to(p.x, p.y), 8, 0, 7); g.fill(); });
+    if (n >= 3) { g.strokeStyle = '#f6c344'; g.lineWidth = 3; g.setLineDash([10, 8]);
+      const first = pts.indexOf(obj[0]), lastI = pts.indexOf(obj[obj.length - 1]);
+      [first - 1, lastI + 1].forEach(i => { const a = scan.a0 + i * scan.inc, r = scan.r[i] || 4.5; g.beginPath(); g.moveTo(...to(0, 0)); g.lineTo(...to(r * Math.cos(a), r * Math.sin(a))); g.stroke(); }); g.setLineDash([]); }
+    if (n >= 4) { g.strokeStyle = '#22d3a5'; g.lineWidth = 4; g.beginPath(); g.arc(u, v, .45 * k, 0, 7); g.stroke(); }
+    if (n >= 5) { g.strokeStyle = '#f8843f'; g.lineWidth = 8; g.beginPath(); g.arc(u, v, .2 * k, 0, 7); g.stroke(); g.fillStyle = '#f8843f'; g.font = 'bold 34px sans-serif'; g.fillText('objet', u + .5 * k, v + 10); }
+  };
+  stopAll();
+  loop(t => { base(g, to, k, pts, n === 0 ? Math.floor(t / 3.5) : pts.length); draw(); return n === 0 && t < 1400; });
+}
+
+function drawNav(s, n) {
+  const g = s.querySelector('canvas').getContext('2d'), k = 230, to = view(k, 560, 720);
+  const scan = DATA.nav, pts = points(scan);
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+  const free = h => { let m = 8; pts.forEach(p => { if (!p) return; const x = Math.cos(h) * p.x + Math.sin(h) * p.y, y = -Math.sin(h) * p.x + Math.cos(h) * p.y; if (x > 0 && x < m && Math.abs(y) < .32) m = x; }); return m; };
+  const need = Math.max(.35, Math.min(1, scan.dist - .3));
+  const heads = []; for (let d = -180; d < 180; d += 5) { const h = d * Math.PI / 180; heads.push({h, f: free(h)}); }
+  const cost = h => Math.abs(wrap(h - scan.goal)) + .3 * Math.abs(h);
+  const best = heads.filter(e => e.f >= need).reduce((a, b) => cost(b.h) < cost(a.h) ? b : a);
+  const line = (h, len, color, w) => { g.strokeStyle = color; g.lineWidth = w; g.beginPath(); g.moveTo(...to(0, 0)); g.lineTo(...to(len * Math.cos(h), len * Math.sin(h))); g.stroke(); };
+  const frame = count => {
+    base(g, to, k, pts, pts.length);
+    heads.slice(0, count).forEach(e => line(e.h, Math.min(e.f, 1.8), e.f >= need ? '#22d3a5aa' : '#ff6b6b66', 4));
+    if (n >= 2) { g.setLineDash([14, 10]); line(scan.goal, Math.min(scan.dist, 3), '#f6c344', 7); g.setLineDash([]);
+      const f = free(scan.goal), [u, v] = to(f * Math.cos(scan.goal), f * Math.sin(scan.goal));
+      g.strokeStyle = '#ff6b6b'; g.lineWidth = 9; g.beginPath(); g.moveTo(u - 18, v - 18); g.lineTo(u + 18, v + 18); g.moveTo(u + 18, v - 18); g.lineTo(u - 18, v + 18); g.stroke(); }
+    if (n >= 3) { line(best.h, 2.2, '#f8843f', 14); const [u, v] = to(2.3 * Math.cos(best.h), 2.3 * Math.sin(best.h)); g.fillStyle = '#f8843f'; g.font = 'bold 34px sans-serif'; g.fillText('cap choisi', u + 20, v); }
+  };
+  stopAll();
+  if (n === 1) loop(t => { frame(Math.floor(t / 22)); return t < 72 * 22 + 50; });
+  else frame(n === 0 ? 0 : heads.length);
+}
+
+/* ---------------------------------------------------------------- per slide */
+const hooks = {
+  title: { enter: s => radar(s.querySelector('canvas'), 1070, 290, 300, 1) },
+  end:   { enter: s => radar(s.querySelector('canvas'), 640, 345, 620, .55, false) },
+  problem: { enter: s => {
+    const g = s.querySelector('canvas').getContext('2d'), pts = points(DATA.scan), to = view(120, 640, 420);
+    loop(t => { g.clearRect(0, 0, 1280, 720); g.fillStyle = '#4fd1ff';
+      pts.slice(0, Math.floor(t / 5)).forEach(p => { if (!p) return; const [u, v] = to(p.x, p.y); g.beginPath(); g.arc(u, v, 3.5, 0, 7); g.fill(); });
+      return t < 2000; });
+  } },
+  detect: { step: drawDetect },
+  nav:    { step: drawNav },
+  code: { step: (s, n) => {
+    const pre = s.querySelector('pre'), card = s.querySelector(`[data-step="${n}"]`);
+    pre.classList.toggle('focus', !!card);
+    const hot = card ? card.dataset.lines.split(',').map(Number) : [];
+    [...pre.children].forEach((d, i) => d.classList.toggle('hot', hot.includes(i + 1)));
+  } },
+  demo: { enter: s => { const i = s.querySelector('[data-gif]'); const src = i.src; i.src = ''; i.src = src; } },
+  route: { enter: s => {
+    const line = s.querySelector('polyline'), marks = s.querySelector('.marks'), bot = s.querySelector('.bot');
+    marks.innerHTML = DATA.reached.map((m, i) => `<g class="marker"><circle cx="${m[0]}" cy="${m[1]}" r="21" fill="#22d3a5" stroke="#fff" stroke-width="4"/><text x="${m[0]}" y="${m[1] + 8}" text-anchor="middle" font-size="23" font-weight="800" fill="#04121f">${i + 1}</text></g>`).join('');
+    const end = DATA.path[DATA.path.length - 1][2];
+    loop(t => {
+      const now = Math.min(end, Math.max(0, t - 700) / 14000 * end);
+      const part = DATA.path.filter(p => p[2] <= now);
+      line.setAttribute('points', part.map(p => p[0] + ',' + p[1]).join(' '));
+      const head = part[part.length - 1] || DATA.path[0];
+      bot.setAttribute('cx', head[0]); bot.setAttribute('cy', head[1]);
+      let n = 0;
+      [...marks.children].forEach((m, i) => { const on = DATA.reached[i][2] <= now; m.classList.toggle('on', on); n += on; });
+      s.querySelector('.clock').textContent = Math.round(now) + ' s';
+      s.querySelector('.count').textContent = n;
+      return now < end;
+    });
+  } },
+  results: { enter: s => loop(t => {
+    const k = Math.min(1, Math.max(0, t - 300) / 1600), ease = 1 - Math.pow(1 - k, 3);
+    s.querySelectorAll('[data-count]').forEach(e => e.textContent = (e.dataset.count * ease).toFixed(+e.dataset.dec || 0).replace('.', ','));
+    return k < 1;
+  }) },
+};
+
+/* ---------------------------------------------------------------- controls */
+let typed = '';
+addEventListener('keydown', e => {
+  if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); forward(); }
+  else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); backward(); }
+  else if (e.key === 'Home') go(0);
+  else if (e.key === 'End') go(slides.length - 1);
+  else if (e.key === 'f' || e.key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  else if (/^\d$/.test(e.key)) typed += e.key;
+  else if (e.key === 'Enter' && typed) { go(+typed - 1); typed = ''; }
+});
+addEventListener('click', e => (e.clientX < innerWidth * .2 ? backward : forward)());
+let touchX = null;
+addEventListener('touchstart', e => touchX = e.touches[0].clientX);
+addEventListener('touchend', e => { const d = e.changedTouches[0].clientX - touchX; if (Math.abs(d) > 50) { (d < 0 ? forward : backward)(); e.preventDefault(); } });
+
+if (SHOT) document.body.classList.add('shot');
+go((+query.get('slide') || +location.hash.slice(1) || 1) - 1, SHOT);
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+/* what counts as an object */
+#define GAP 0.25f            /* points closer than this belong to the same group, m */
+#define MIN_WIDTH 0.10f      /* m */
+#define MAX_WIDTH 1.50f      /* m */
+#define CLEARANCE 0.45f      /* open space needed around an object, m */
+#define DEPTH_STEP 0.30f     /* the background must be this much farther, m */
+#define DETECT_RANGE 6.0f    /* m */
+#define CONFIRM_TIME 2.0     /* it must stand still this long, s */
+#define SAME_OBJECT 1.2f     /* m; do not visit the same object twice */
+/* People may stop when the robot comes close, so decide what stands still from farther away. */
+#define JUDGE_DISTANCE 1.6f  /* m */
+
+/* driving */
+#define MAX_SPEED 0.4f       /* m/s */
+#define MAX_TURN 0.9f        /* rad/s */
+#define HALF_WIDTH 0.32f     /* half width of the path that must be free, m */
+#define TIGHT_HALF_WIDTH 0.27f
+#define ARRIVE_DISTANCE 0.65f /* from the LiDAR to the object's surface, m */
+#define GIVE_UP_TIME 20.0     /* without getting closer, s */

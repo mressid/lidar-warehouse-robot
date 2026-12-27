@@ -1,0 +1,869 @@
+% !TeX program = pdflatex
+\documentclass[12pt,a4paper,oneside]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[french]{babel}
+\usepackage[top=2.5cm,bottom=2.5cm,left=2.7cm,right=2.3cm,headheight=15pt]{geometry}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{setspace}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{babel,positioning,arrows.meta,shapes.geometric}
+\usepackage[hidelinks]{hyperref}
+
+% ---------------------------------------------------------------- à compléter
+\newcommand{\departement}{}        % ex. : Département Génie Électrique
+\newcommand{\anneeuniv}{2026 -- 2027}
+
+% ---------------------------------------------------------------- style
+\definecolor{iset}{HTML}{14527E}
+\graphicspath{{images/}}
+\onehalfspacing
+\setlength{\parskip}{4pt}
+\emergencystretch=2em
+
+\titleformat{\chapter}[display]
+  {\normalfont\bfseries\color{iset}}
+  {\Large Chapitre \thechapter}{4pt}
+  {\Huge}[\vspace{4pt}\titlerule]
+\titlespacing*{\chapter}{0pt}{-10pt}{24pt}
+\titleformat{\section}{\normalfont\Large\bfseries\color{iset}}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries\color{iset}}{\thesubsection}{0.8em}{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\nouppercase{\leftmark}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\lstdefinestyle{code}{
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{iset}\bfseries,
+  commentstyle=\color{green!45!black}\itshape,
+  stringstyle=\color{red!60!black},
+  numbers=left, numberstyle=\tiny\color{gray}, numbersep=8pt,
+  frame=single, rulecolor=\color{gray!40}, backgroundcolor=\color{gray!5},
+  breaklines=true, showstringspaces=false, columns=fullflexible, keepspaces=true,
+  xleftmargin=16pt, aboveskip=10pt, belowskip=6pt, captionpos=b,
+}
+\lstset{style=code}
+\renewcommand{\lstlistingname}{Extrait}
+\renewcommand{\lstlistlistingname}{Liste des extraits de code}
+
+\newcommand{\topic}[1]{\texttt{#1}}
+\newcommand{\chapitrelibre}[1]{%
+  \chapter*{#1}\addcontentsline{toc}{chapter}{#1}\markboth{#1}{}}
+
+\begin{document}
+\hypersetup{pageanchor=false}
+
+% ================================================================ page de garde
+\begin{titlepage}
+\newgeometry{top=1.5cm,bottom=1.5cm,left=2cm,right=2cm}
+\singlespacing
+\centering
+\includegraphics[width=\textwidth]{logo_isetr.png}\par
+\ifx\departement\empty\else\vspace{2mm}{\large\departement\par}\fi
+\vspace{9mm}
+{\Large\scshape Rapport de projet\par}
+\vspace{5mm}
+{\color{iset}\rule{\textwidth}{1.4pt}\par}
+\vspace{4mm}
+{\LARGE\bfseries\color{iset}
+Robot mobile autonome :\\[2mm]
+détection d'objets par LiDAR et\\[2mm]
+évitement d'obstacles avec ROS~2 et Gazebo\par}
+\vspace{3mm}
+{\color{iset}\rule{\textwidth}{1.4pt}\par}
+\vspace{8mm}
+\includegraphics[width=0.74\textwidth]{entrepot.png}\par
+\vfill
+\begin{minipage}[t]{0.48\textwidth}
+\raggedright
+\textbf{\large Réalisé par :}\\[3mm]
+Amine \textsc{Essid}\\
+Bachir \textsc{Trabelsi}\\
+Majdi \textsc{Dridi}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.42\textwidth}
+\raggedleft
+\textbf{\large Encadré par :}\\[3mm]
+M. \textsc{Abidi}
+\end{minipage}\par
+\vspace{12mm}
+{\large Année universitaire : \anneeuniv\par}
+\restoregeometry
+\end{titlepage}
+
+\hypersetup{pageanchor=true}
+\pagenumbering{roman}
+
+% ================================================================ liminaires
+\chapitrelibre{Résumé}
+
+Ce projet consiste à concevoir et à simuler un robot mobile autonome évoluant dans un entrepôt.
+Le robot, à entraînement différentiel et équipé d'un LiDAR 2D, détecte les objets isolés, se
+dirige vers chacun d'eux et contourne les obstacles, parmi lesquels deux ouvriers et un chariot
+en mouvement. La simulation est réalisée avec Gazebo, la communication avec ROS~2, et la logique
+du robot est écrite en langage C avec la bibliothèque \texttt{rclc}. Lors d'un essai de huit
+minutes de temps simulé, le robot a parcouru 148~m sans aucun contact et a signalé quinze objets
+atteints, tous situés sur des éléments fixes réels du décor.
+
+\medskip\noindent\textbf{Mots-clés :} robotique mobile, ROS~2, Gazebo, LiDAR, évitement
+d'obstacles, langage C, rclc, simulation.
+
+\bigskip
+\noindent{\Large\bfseries\color{iset} Abstract}\par\medskip
+This project designs and simulates an autonomous mobile robot working in a warehouse. The robot
+has a differential drive and a 2D LiDAR. It detects free-standing objects, drives to each of
+them and steers around obstacles, including two walking workers and a moving cart. The
+simulation runs in Gazebo, communication relies on ROS~2, and the robot logic is written in C
+with the \texttt{rclc} library. In an eight-minute simulated test the robot drove 148~m without
+any contact and reported fifteen reached objects, all located on real static elements.
+
+\medskip\noindent\textbf{Keywords:} mobile robotics, ROS~2, Gazebo, LiDAR, obstacle avoidance,
+C language, rclc, simulation.
+
+\tableofcontents
+\listoffigures
+\listoftables
+\lstlistoflistings
+
+\chapitrelibre{Liste des abréviations}
+
+\noindent
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+\textbf{Abréviation} & \textbf{Signification}\\
+\midrule
+API    & \emph{Application Programming Interface}, interface de programmation\\
+DDS    & \emph{Data Distribution Service}, intergiciel de communication utilisé par ROS~2\\
+GPU    & \emph{Graphics Processing Unit}, processeur graphique\\
+ISET   & Institut Supérieur des Études Technologiques\\
+LiDAR  & \emph{Light Detection And Ranging}, télémétrie par laser\\
+Nav2   & \emph{Navigation 2}, pile de navigation de ROS~2\\
+ROS    & \emph{Robot Operating System}\\
+SDF    & \emph{Simulation Description Format}, format de description de Gazebo\\
+SLAM   & \emph{Simultaneous Localization And Mapping}, localisation et cartographie simultanées\\
+TF     & \emph{Transform}, arbre des repères de ROS\\
+\bottomrule
+\end{tabularx}
+
+\cleardoublepage
+\pagenumbering{arabic}
+
+% ================================================================ introduction
+\chapitrelibre{Introduction générale}
+
+La robotique mobile occupe une place croissante dans l'industrie et la logistique. Dans un
+entrepôt, des robots transportent des charges, inventorient des rayonnages ou rejoignent des
+postes de travail. Pour cela, ils doivent percevoir leur environnement, décider où aller et se
+déplacer sans heurter ni les équipements ni les personnes.
+
+Mettre au point ces comportements directement sur un robot réel est coûteux et risqué : une
+erreur de programme peut endommager le matériel ou blesser quelqu'un. La simulation permet de
+développer et de tester la logique du robot dans un environnement virtuel, de reproduire une
+situation à volonté et de mesurer précisément les résultats.
+
+C'est dans ce cadre que s'inscrit notre projet : \textbf{développer, dans un entrepôt simulé, un
+robot autonome capable de détecter des objets à l'aide d'un LiDAR, de s'en approcher et d'éviter
+les obstacles}. Nous avons utilisé le simulateur Gazebo, le cadriciel ROS~2 et le langage C.
+
+Ce rapport est organisé en cinq chapitres :
+\begin{itemize}
+  \item le \textbf{chapitre 1} présente le contexte, la problématique et le cahier des charges ;
+  \item le \textbf{chapitre 2} étudie les notions et les technologies utilisées ;
+  \item le \textbf{chapitre 3} détaille la conception du système et des algorithmes ;
+  \item le \textbf{chapitre 4} décrit la réalisation ;
+  \item le \textbf{chapitre 5} présente les tests, les résultats et les difficultés rencontrées.
+\end{itemize}
+Une conclusion générale dresse le bilan du travail et propose des perspectives.
+
+% ================================================================ chapitre 1
+\chapter{Contexte et cahier des charges}
+
+\section{Introduction}
+Ce chapitre situe le projet, formule la problématique et fixe les exigences auxquelles le
+système doit répondre.
+
+\section{Contexte du projet}
+Un robot mobile autonome enchaîne en permanence trois fonctions : la \textbf{perception} (lire
+les capteurs), la \textbf{décision} (choisir un but et une direction) et l'\textbf{action}
+(commander les moteurs). La figure~\ref{fig:boucle} résume cette boucle.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  bloc/.style={draw=iset,thick,rounded corners,fill=iset!7,minimum width=3.2cm,
+               minimum height=1cm,align=center},
+  fleche/.style={-{Stealth},thick}]
+  \node[bloc] (p) {Perception\\\small LiDAR, odométrie};
+  \node[bloc,right=1.2cm of p] (d) {Décision\\\small programme C};
+  \node[bloc,right=1.2cm of d] (a) {Action\\\small roues motrices};
+  \node[bloc,below=1.1cm of d] (e) {Environnement\\\small entrepôt simulé};
+  \draw[fleche] (p) -- (d);
+  \draw[fleche] (d) -- (a);
+  \draw[fleche] (a) |- (e);
+  \draw[fleche] (e) -| (p);
+\end{tikzpicture}
+\caption{Boucle perception -- décision -- action d'un robot autonome}
+\label{fig:boucle}
+\end{figure}
+
+\section{Problématique}
+Un LiDAR 2D ne fournit qu'un ensemble de distances mesurées dans un plan horizontal. Il n'indique
+ni la couleur, ni la nature des objets. La problématique est donc la suivante :
+\begin{quote}
+\itshape Comment, à partir des seules mesures d'un LiDAR 2D et de l'odométrie, permettre à un
+robot de repérer des objets, de les rejoindre et d'éviter les obstacles fixes et mobiles d'un
+entrepôt ?
+\end{quote}
+
+\section{Objectifs}
+\begin{enumerate}
+  \item Construire un environnement d'entrepôt réaliste dans Gazebo, avec des obstacles mobiles.
+  \item Modéliser un robot à entraînement différentiel portant un LiDAR.
+  \item Établir la communication entre Gazebo et ROS~2.
+  \item Programmer en C la détection des objets, la navigation vers ceux-ci et l'évitement.
+  \item Évaluer le système par des mesures objectives.
+\end{enumerate}
+
+\section{Cahier des charges}
+\subsection{Besoins fonctionnels}
+\begin{table}[H]
+\centering
+\caption{Besoins fonctionnels}
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+\textbf{Réf.} & \textbf{Le système doit \dots}\\
+\midrule
+BF1 & détecter les objets isolés à partir des mesures du LiDAR ;\\
+BF2 & distinguer les objets fixes des éléments en mouvement ;\\
+BF3 & conduire le robot jusqu'à chaque objet détecté et le signaler ;\\
+BF4 & éviter les obstacles pendant le déplacement ;\\
+BF5 & explorer l'entrepôt lorsqu'aucun objet n'est visible ;\\
+BF6 & proposer des modes de fonctionnement : recherche, évitement seul, conduite manuelle.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Besoins non fonctionnels}
+\begin{itemize}
+  \item \textbf{Langage :} la logique du robot est écrite en C.
+  \item \textbf{Temps réel :} une décision est prise à chaque balayage du LiDAR, soit 10~fois par
+        seconde.
+  \item \textbf{Modifiabilité :} le décor doit pouvoir être modifié facilement.
+  \item \textbf{Reproductibilité :} le projet se construit et se lance par quelques commandes.
+\end{itemize}
+
+\section{Méthodologie de travail}
+Nous avons procédé par itérations courtes, chacune terminée par un essai en simulation :
+\begin{enumerate}
+  \item monde, robot et pont entre Gazebo et ROS~2 ;
+  \item évitement d'obstacles simple ;
+  \item entrepôt détaillé avec obstacles mobiles ;
+  \item recherche et approche des objets ;
+  \item mesures, correction des défauts et documentation.
+\end{enumerate}
+
+\section{Conclusion}
+Le besoin étant défini, le chapitre suivant présente les notions et les outils retenus.
+
+% ================================================================ chapitre 2
+\chapter{Étude des technologies}
+
+\section{Introduction}
+Ce chapitre présente le modèle du robot, le capteur LiDAR et les logiciels utilisés.
+
+\section{Le robot à entraînement différentiel}
+Un robot différentiel possède deux roues motrices indépendantes et une roue libre. Des vitesses
+égales le font avancer en ligne droite ; des vitesses différentes le font tourner
+\cite{siegwart}. Avec $r$ le rayon des roues, $L$ leur écartement, $\omega_g$ et $\omega_d$ les
+vitesses angulaires des roues gauche et droite, la vitesse linéaire $v$ et la vitesse de rotation
+$\omega$ du robot s'écrivent :
+\begin{equation}
+  v = \frac{r\,(\omega_d + \omega_g)}{2}, \qquad
+  \omega = \frac{r\,(\omega_d - \omega_g)}{L}.
+\end{equation}
+L'\textbf{odométrie} estime la position $(x, y, \theta)$ du robot en intégrant ces vitesses :
+\begin{equation}
+  \dot{x} = v\cos\theta, \qquad \dot{y} = v\sin\theta, \qquad \dot{\theta} = \omega.
+\end{equation}
+Cette estimation dérive si les roues glissent \cite{thrun}.
+
+\section{Le capteur LiDAR 2D}
+Le LiDAR émet un faisceau laser et mesure la distance au premier obstacle rencontré, dans
+différentes directions d'un même plan. La mesure $i$, de portée $r_i$ et d'angle $\theta_i$,
+correspond au point suivant dans le repère du robot :
+\begin{equation}
+  x_i = r_i\cos\theta_i, \qquad y_i = r_i\sin\theta_i .
+\end{equation}
+Dans ROS~2, un balayage est transmis par le message \texttt{sensor\_msgs/LaserScan}
+\cite{laserscan}. Une limite importante découle de ce principe : tout objet situé sous ou au-dessus
+du plan de balayage est invisible.
+
+\section{ROS 2}
+ROS~2 est un ensemble de bibliothèques et d'outils pour développer des applications robotiques
+\cite{ros2,macenski}. Ses notions principales sont :
+\begin{itemize}
+  \item le \textbf{nœud}, un programme qui remplit une fonction ;
+  \item le \textbf{topic}, un canal nommé sur lequel circulent des messages ;
+  \item la \textbf{publication} et l'\textbf{abonnement}, qui découplent émetteurs et récepteurs ;
+  \item les \textbf{fichiers de lancement}, qui démarrent plusieurs nœuds à la fois.
+\end{itemize}
+La communication repose sur un intergiciel DDS (Fast DDS dans notre installation). Nous avons
+utilisé la distribution \textbf{Lyrical Luth}.
+
+\section{Gazebo}
+Gazebo est un simulateur de robots qui calcule la physique, simule les capteurs et affiche la
+scène \cite{gazebo,koenig}. Les mondes et les modèles sont décrits au format SDF, en XML. Des
+\emph{plugins} ajoutent des comportements, par exemple l'entraînement différentiel. Le paquet
+\texttt{ros\_gz\_bridge} traduit les messages entre Gazebo et ROS~2.
+
+\section{Programmation en C avec rclc}
+Les bibliothèques clientes les plus répandues de ROS~2 sont \texttt{rclcpp} (C++) et
+\texttt{rclpy} (Python). Pour le langage C, \texttt{rclc} complète l'API bas niveau \texttt{rcl}
+avec des fonctions d'initialisation et un exécuteur \cite{rclc}. Elle est surtout employée sur
+microcontrôleurs avec micro-ROS, ce qui facilite un éventuel portage sur du matériel embarqué. En
+contrepartie, la gestion de la mémoire et le nettoyage des ressources sont à la charge du
+programmeur.
+
+\section{Choix techniques}
+\begin{table}[H]
+\centering
+\caption{Outils retenus et justification}
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+\textbf{Domaine} & \textbf{Choix} & \textbf{Justification}\\
+\midrule
+Système      & Ubuntu 26.04       & plateforme prise en charge par ROS~2 Lyrical\\
+Intergiciel  & ROS~2 Lyrical      & standard de fait en robotique\\
+Simulateur   & Gazebo Sim 10      & intégration native avec ROS~2\\
+Langage      & C avec \texttt{rclc} & exigence du projet, proche de l'embarqué\\
+Capteur      & LiDAR 2D simulé    & mesure de distance sur $360^{\circ}$\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Conclusion}
+Les outils étant choisis, nous pouvons concevoir le système.
+
+% ================================================================ chapitre 3
+\chapter{Conception}
+
+\section{Introduction}
+Ce chapitre présente l'architecture du système, les modèles du robot et du décor, puis les
+algorithmes.
+
+\section{Architecture générale}
+La figure~\ref{fig:archi} montre les nœuds et les topics. Le simulateur et les programmes C ne
+communiquent qu'à travers le pont.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  bloc/.style={draw=iset,thick,rounded corners,fill=iset!7,minimum width=3.4cm,
+               minimum height=1.1cm,align=center},
+  fleche/.style={-{Stealth},thick},
+  nom/.style={font=\scriptsize\ttfamily,align=center}]
+  \node[bloc] (g) at (0,0) {Gazebo\\\small entrepôt};
+  \node[bloc] (b) at (5,0) {ros\_gz\_bridge};
+  \node[bloc] (s) at (11,0) {object\_seeker\\\small (C)};
+  \node[bloc] (t) at (5,-3.4) {traffic\\\small (C)};
+  \draw[{Stealth}-{Stealth},thick] (g) -- (b);
+  \draw[fleche] ([yshift=4mm]b.east) -- node[above,nom]{/lidar/scan, /odom} ([yshift=4mm]s.west);
+  \draw[fleche] ([yshift=-4mm]s.west) -- node[below,nom]{/cmd\_vel} ([yshift=-4mm]b.east);
+  \draw[fleche] ([xshift=-4mm]b.south) -- node[left,nom]{positions\\(odom)} ([xshift=-4mm]t.north);
+  \draw[fleche] ([xshift=4mm]t.north) -- node[right,nom]{vitesses\\(cmd\_vel)} ([xshift=4mm]b.south);
+\end{tikzpicture}
+\caption{Architecture logicielle du système}
+\label{fig:archi}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Principaux topics}
+\small
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+\textbf{Topic} & \textbf{Type ROS 2} & \textbf{Rôle}\\
+\midrule
+\topic{/lidar/scan} & \texttt{sensor\_msgs/LaserScan} & balayage du LiDAR\\
+\topic{/odom}       & \texttt{nav\_msgs/Odometry}    & position estimée par les roues\\
+\topic{/cmd\_vel}   & \texttt{geometry\_msgs/Twist}  & consigne de vitesse du robot\\
+\topic{/tf}         & \texttt{tf2\_msgs/TFMessage}   & repères du robot\\
+\topic{/clock}      & \texttt{rosgraph\_msgs/Clock}  & temps de simulation\\
+\topic{/worker\_1/cmd\_vel} & \texttt{geometry\_msgs/Twist} & vitesse d'un élément mobile\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Modèle du robot}
+\begin{table}[H]
+\centering
+\caption{Caractéristiques du robot simulé}
+\begin{tabular}{@{}l l@{}}
+\toprule
+\textbf{Élément} & \textbf{Valeur}\\
+\midrule
+Châssis                 & $0{,}50 \times 0{,}32 \times 0{,}12$~m, 5~kg\\
+Roues motrices          & rayon $r = 0{,}1$~m, écartement $L = 0{,}4$~m\\
+Roue libre              & sphère de rayon 0,05~m, sans frottement\\
+Hauteur du LiDAR        & 0,24~m\\
+Balayage                & $360^{\circ}$, 360 mesures, 10~Hz\\
+Portée                  & de 0,1 à 10~m\\
+Vitesse maximale        & 0,4~m/s en translation, 0,9~rad/s en rotation\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Conception de l'environnement}
+L'entrepôt mesure $20 \times 14$~m. Il comporte huit rayonnages chargés de cartons sur palettes,
+quatre poteaux de protection, des piles de palettes, des fûts, un chariot élévateur, une borne de
+recharge et une porte à rideau (figure~\ref{fig:dessus}). Il est produit par un script
+générateur, ce qui permet de modifier l'agencement sans éditer le fichier SDF à la main.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{entrepot_dessus.png}
+\caption{Vue de dessus de l'entrepôt simulé}
+\label{fig:dessus}
+\end{figure}
+
+Trois éléments mobiles animent la scène : deux ouvriers (0,5 et 0,4~m/s) et un chariot
+(0,6~m/s). Chacun effectue des allers-retours dans sa propre voie et s'arrête lorsque le robot se
+trouve devant lui à moins de 1,4~m. Ils sont pilotés par le nœud \texttt{traffic}.
+
+\section{Algorithme de recherche d'objets}
+Le nœud \texttt{object\_seeker} exécute, à chaque balayage, la chaîne de la
+figure~\ref{fig:algo}.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=6mm,
+  bloc/.style={draw=iset,thick,rounded corners,fill=iset!7,minimum width=6cm,
+               minimum height=8mm,align=center,font=\small},
+  test/.style={draw=orange!80!black,thick,diamond,aspect=2.6,fill=orange!10,align=center,font=\small},
+  fleche/.style={-{Stealth},thick}]
+  \node[bloc] (a) {Réception d'un balayage LiDAR};
+  \node[bloc,below=of a] (b) {Détection des groupes de points isolés};
+  \node[bloc,below=of b] (c) {Suivi : fixe ou mobile ?};
+  \node[test,below=of c] (d) {Objet confirmé\\non visité ?};
+  \node[bloc,below left=9mm and -12mm of d,minimum width=4.6cm] (e) {Aller vers l'objet};
+  \node[bloc,below right=9mm and -12mm of d,minimum width=4.6cm] (f) {Explorer};
+  \node[bloc,below=24mm of d] (g) {Choix d'un cap libre et publication sur /cmd\_vel};
+  \draw[fleche] (a) -- (b);
+  \draw[fleche] (b) -- (c);
+  \draw[fleche] (c) -- (d);
+  \draw[fleche] (d) -| node[near start,above,font=\small]{oui} (e);
+  \draw[fleche] (d) -| node[near start,above,font=\small]{non} (f);
+  \draw[fleche] (e.south) -- (e.south |- g.north);
+  \draw[fleche] (f.south) -- (f.south |- g.north);
+\end{tikzpicture}
+\caption{Traitement effectué à chaque balayage}
+\label{fig:algo}
+\end{figure}
+
+\subsection{Détection}
+Deux mesures voisines appartiennent au même groupe si les points sont distants de moins de 0,25~m.
+Un groupe est considéré comme un objet s'il vérifie toutes les conditions suivantes :
+\begin{itemize}
+  \item au moins trois points et une largeur comprise entre 0,10 et 1,50~m ;
+  \item les mesures de part et d'autre sont plus lointaines d'au moins 0,30~m, ce qui écarte les
+        éléments partiellement cachés ;
+  \item aucun autre point à moins de 0,45~m ;
+  \item une distance au robot inférieure à 6~m.
+\end{itemize}
+
+\subsection{Suivi et filtrage des éléments mobiles}
+Chaque objet est mémorisé dans le repère de l'odométrie. Si sa vitesse apparente, mesurée sur
+1,5~s, dépasse 0,22~m/s, il est marqué \emph{mobile} et ignoré. Il n'est \emph{confirmé} qu'après
+2~s d'immobilité, observée à plus de 1,6~m. Cette dernière condition est nécessaire, car les
+ouvriers s'arrêtent à l'approche du robot et ressemblent alors à des objets fixes.
+
+\subsection{Navigation et évitement}
+Pour un cap candidat $h$, les points sont exprimés dans un repère orienté selon $h$, puis la
+distance libre est calculée sur un couloir de demi-largeur $w$ :
+\begin{equation}
+  d(h) = \min \{\, x'_i \;:\; x'_i > 0,\; |y'_i| < w \,\}.
+\end{equation}
+Les caps sont testés tous les $5^{\circ}$. Parmi ceux dont $d(h)$ est suffisante, on retient celui qui
+minimise le coût
+\begin{equation}
+  J(h) = |h - h_{\text{but}}| + 0{,}3\,|h - h_{\text{préc}}|,
+\end{equation}
+où $h_{\text{but}}$ est la direction de l'objet et $h_{\text{préc}}$ le cap précédent ; le second
+terme limite les oscillations. Ce principe est proche des méthodes par histogramme de directions
+libres \cite{vfh}. La demi-largeur vaut 0,32~m, réduite à 0,27~m dans les passages étroits. Si
+aucun cap ne convient, le robot recule.
+
+\subsection{Exploration et états}
+Sans objet à rejoindre, le robot privilégie les directions ouvertes et les zones peu visitées,
+mémorisées sur une grille de cellules de 1~m. La figure~\ref{fig:etats} résume les trois états.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  etat/.style={draw=iset,thick,circle,fill=iset!7,minimum size=2.6cm,align=center,font=\small},
+  fleche/.style={-{Stealth},thick},
+  nom/.style={font=\scriptsize,align=center}]
+  \node[etat] (s) at (0,0) {Recherche};
+  \node[etat] (g) at (6,0) {Approche};
+  \node[etat] (p) at (3,-4) {Pause\\2 s};
+  \draw[fleche] (s) to[bend left=18] node[above,nom]{objet confirmé} (g);
+  \draw[fleche] (g) to[bend left=18] node[below,nom]{objet perdu, mobile\\ou inaccessible} (s);
+  \draw[fleche] (g) to[bend left=15] node[right=2pt,nom]{objet atteint\\(0,65 m)} (p);
+  \draw[fleche] (p) to[bend left=15] node[left=2pt,nom]{fin de pause} (s);
+\end{tikzpicture}
+\caption{Machine à états du nœud \texttt{object\_seeker}}
+\label{fig:etats}
+\end{figure}
+
+\section{Conclusion}
+La conception définit l'architecture et les règles de décision. Le chapitre suivant en présente la
+réalisation.
+
+% ================================================================ chapitre 4
+\chapter{Réalisation}
+
+\section{Introduction}
+Ce chapitre décrit l'environnement de développement, l'organisation du code et les parties
+principales de l'implémentation.
+
+\section{Environnement de développement}
+\begin{table}[H]
+\centering
+\caption{Environnement matériel et logiciel}
+\begin{tabular}{@{}l l@{}}
+\toprule
+\textbf{Élément} & \textbf{Version}\\
+\midrule
+Processeur             & Intel Core i5-6300U, 2,40 GHz\\
+Système d'exploitation & Ubuntu 26.04\\
+ROS 2                  & Lyrical Luth\\
+Gazebo Sim             & 10.7.0\\
+rclc                   & 6.3.0\\
+Compilateur            & GCC 15.2.0\\
+CMake                  & 4.2.3\\
+Gestion de versions    & Git, GitHub\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Organisation du projet}
+\begin{lstlisting}[numbers=none,caption={Arborescence de l'espace de travail ROS 2}]
+ros2_ws/
+  build.sh                     construction de l'espace de travail
+  src/lidar_bot/
+    src/object_seeker.c        recherche d'objets et evitement
+    src/obstacle_avoider.c     mode evitement seul
+    src/traffic.c              mouvement des ouvriers et du chariot
+    launch/sim.launch.py       demarrage de l'ensemble
+    config/bridge.yaml         correspondance des topics Gazebo / ROS 2
+    models/lidar_bot/          modele du robot et du LiDAR
+    worlds/warehouse.sdf       monde genere
+    tools/generate_world.py    generateur de l'entrepot
+\end{lstlisting}
+
+\section{Modélisation du LiDAR}
+Le capteur est déclaré dans le modèle SDF du robot (extrait~\ref{lst:lidar}).
+\lstinputlisting[language=XML,caption={Déclaration du LiDAR en SDF},label={lst:lidar}]{code/lidar.sdf}
+
+\section{Pont entre Gazebo et ROS 2}
+Un fichier YAML indique les topics à traduire et le sens de la traduction
+(extrait~\ref{lst:pont}).
+\lstinputlisting[caption={Extrait de la configuration du pont},label={lst:pont}]{code/bridge.yaml}
+
+\section{Structure d'un nœud C}
+L'initialisation crée le nœud, l'éditeur, les abonnements et l'exécuteur
+(extrait~\ref{lst:init}). La boucle s'arrête proprement à la réception d'un signal, puis le nœud
+envoie une vitesse nulle et libère ses ressources.
+\lstinputlisting[language=C,caption={Initialisation et boucle principale},label={lst:init}]{code/init.c}
+
+\section{Détection et suivi des objets}
+\lstinputlisting[language=C,caption={Paramètres de détection et de conduite},label={lst:param}]{code/parametres.c}
+\lstinputlisting[language=C,caption={Critères de largeur et de visibilité complète},label={lst:det}]{code/detection.c}
+\lstinputlisting[language=C,caption={Distinction entre objets fixes et mobiles},label={lst:suivi}]{code/suivi.c}
+
+\section{Navigation et évitement}
+\lstinputlisting[language=C,caption={Calcul de la distance libre dans une direction},label={lst:libre}]{code/espace_libre.c}
+\lstinputlisting[language=C,caption={Choix du cap et commande de vitesse},label={lst:cap}]{code/direction.c}
+
+\section{Pilotage des éléments mobiles}
+Le nœud \texttt{traffic} fait attendre un ouvrier si le robot est proche et devant lui, et corrige
+les écarts par rapport à sa voie (extrait~\ref{lst:trafic}).
+\lstinputlisting[language=C,caption={Comportement d'un élément mobile},label={lst:trafic}]{code/trafic.c}
+
+\section{Lancement}
+Un seul fichier de lancement démarre le simulateur, le pont et les nœuds
+(extrait~\ref{lst:launch}).
+\lstinputlisting[language=Python,caption={Extrait du fichier de lancement},label={lst:launch}]{code/launch.py}
+
+\section{Conclusion}
+L'ensemble des fonctions prévues est implémenté. Il reste à évaluer le comportement du robot.
+
+% ================================================================ chapitre 5
+\chapter{Tests et résultats}
+
+\section{Introduction}
+Ce chapitre présente le protocole d'essai, les mesures obtenues et les problèmes résolus.
+
+\section{Protocole d'évaluation}
+La position exacte fournie par le simulateur sert de référence. Elle n'est pas utilisée par le
+programme de recherche, qui ne reçoit que le LiDAR et l'odométrie. Nous avons mesuré :
+\begin{itemize}
+  \item le nombre d'objets signalés et la nature de l'élément réel à cet emplacement ;
+  \item la distance parcourue ;
+  \item la plus petite distance entre le contour du robot et les obstacles ;
+  \item la fréquence des topics et la dérive de l'odométrie.
+\end{itemize}
+
+\section{Aperçu de la simulation}
+La figure~\ref{fig:camera} montre le robot vu par une caméra qui le suit.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.49\textwidth}
+  \includegraphics[width=\linewidth]{camera_1.png}
+  \caption{Dans l'allée principale}
+\end{subfigure}\hfill
+\begin{subfigure}{0.49\textwidth}
+  \includegraphics[width=\linewidth]{camera_2.png}
+  \caption{Près de la zone de stockage}
+\end{subfigure}
+\caption{Le robot dans l'entrepôt}
+\label{fig:camera}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{suivi_1.png}\par\medskip
+\includegraphics[width=\textwidth]{suivi_2.png}
+\caption{Caméra suiveuse et vue du LiDAR : le cercle orange marque l'objet visé}
+\label{fig:suivi}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{lidar.png}
+\caption{Un balayage LiDAR annoté : objet cible et obstacle le plus proche}
+\label{fig:lidar}
+\end{figure}
+
+\section{Résultats d'une exécution de 170 secondes}
+La figure~\ref{fig:trajet} montre le trajet et les six objets atteints : deux poteaux, deux piles
+de palettes et deux fûts.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{trajet.png}
+\caption{Trajectoire et objets atteints, numérotés dans l'ordre}
+\label{fig:trajet}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{tableau_bord.png}
+\caption{Tableau de bord de l'exécution}
+\label{fig:bord}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{etat.png}
+\caption{Indicateurs de bon fonctionnement}
+\label{fig:etat}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{console.png}
+\caption{Messages affichés par le nœud \texttt{object\_seeker}}
+\label{fig:console}
+\end{figure}
+
+\section{Essai de longue durée}
+\begin{table}[H]
+\centering
+\caption{Comparaison des deux essais}
+\begin{tabular}{@{}l c c@{}}
+\toprule
+\textbf{Indicateur} & \textbf{Essai court} & \textbf{Essai long}\\
+\midrule
+Durée simulée                          & 170 s & environ 8 min\\
+Distance parcourue                     & 52 m  & 148 m\\
+Objets signalés                        & 6     & 15\\
+Contacts                               & 0     & 0\\
+Distance minimale aux obstacles        & 4 cm  & 2,3 cm\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Nature des quinze objets signalés lors de l'essai long}
+\begin{tabular}{@{}l c@{}}
+\toprule
+\textbf{Élément réel} & \textbf{Nombre}\\
+\midrule
+Poteaux de protection (4 présents)   & 4\\
+Piles de palettes (4 présentes)      & 4\\
+Fûts isolés (2 présents)             & 2\\
+Fût d'un groupe                      & 1\\
+Extrémités de rayonnage              & 4\\
+Ouvriers ou chariot                  & 0\\
+\midrule
+\textbf{Total}                       & \textbf{15}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Chaque position signalée se trouve à moins de 0,2~m d'un élément fixe réel. Onze signalements
+concernent des objets (poteaux, piles, fûts). Les quatre autres sont des extrémités de
+rayonnage : vues de face par un LiDAR 2D, elles ont la forme d'une caisse isolée.
+
+\section{Difficultés rencontrées et solutions}
+\begin{table}[H]
+\centering
+\caption{Problèmes observés pendant les essais et corrections apportées}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright}X >{\raggedright}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Problème} & \textbf{Cause} & \textbf{Solution}\\
+\midrule
+Dérive de l'odométrie jusqu'à 3,7 m & contact des roues cylindriques réparti sur leur largeur
+  & collision sphérique des roues ; dérive d'environ 1 cm sans contact\\[2pt]
+Le robot heurte le chariot élévateur & fourches situées au-dessus du plan du LiDAR
+  & fourches placées à la hauteur de balayage et forme de collision ajustée\\[2pt]
+Des ouvriers sont pris pour des objets & ils s'arrêtent à l'approche du robot
+  & décision d'immobilité prise à plus de 1,6 m et mémorisation du mouvement\\[2pt]
+Les ouvriers se percutent & trajectoires croisées
+  & une voie distincte par élément mobile\\[2pt]
+Plantage du nœud \texttt{traffic} à l'arrêt & ressources non libérées
+  & libération explicite avant la sortie\\[2pt]
+Échec de la construction & une autre version de Python était sélectionnée
+  & script \texttt{build.sh} imposant le Python du système\\[2pt]
+Mesures incohérentes & une ancienne simulation tournait encore
+  & vérification et arrêt des processus restants\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Limites}
+\begin{itemize}
+  \item Les obstacles situés sous le plan de balayage (0,24~m) sont invisibles.
+  \item Une extrémité de rayonnage peut être prise pour un objet.
+  \item La distinction des ouvriers s'appuie en partie sur leur comportement simulé.
+  \item Les objets visités sont oubliés à l'arrêt du programme et aucune carte n'est construite.
+  \item Les résultats sont obtenus en simulation ; ils n'ont pas été validés sur un robot réel.
+\end{itemize}
+
+\section{Conclusion}
+Les essais montrent que le robot détecte, rejoint et contourne les éléments du décor sans contact,
+avec les limites propres à un LiDAR 2D.
+
+% ================================================================ conclusion
+\chapitrelibre{Conclusion générale et perspectives}
+
+Au cours de ce projet, nous avons construit un entrepôt simulé sous Gazebo, modélisé un robot
+différentiel équipé d'un LiDAR et programmé en C, avec ROS~2, un comportement autonome de
+recherche d'objets et d'évitement d'obstacles. Les essais ont donné un déplacement sans contact
+et des objets correctement localisés.
+
+Ce travail nous a permis de maîtriser l'architecture de ROS~2, la modélisation au format SDF, le
+traitement des données d'un LiDAR et le débogage d'un système composé de plusieurs programmes. Il
+a aussi montré l'importance de mesurer le comportement d'un robot plutôt que de se fier à la seule
+observation.
+
+Plusieurs perspectives sont envisageables :
+\begin{itemize}
+  \item construire une carte de l'entrepôt avec SLAM Toolbox \cite{slam} ;
+  \item planifier les trajets sur cette carte avec Nav2 \cite{nav2} ;
+  \item ajouter une caméra pour reconnaître la nature des objets ;
+  \item compléter l'odométrie par une centrale inertielle ;
+  \item porter le programme C sur un robot réel, éventuellement avec micro-ROS.
+\end{itemize}
+
+% ================================================================ bibliographie
+\renewcommand{\bibname}{Bibliographie et webographie}
+\begin{thebibliography}{99}
+\addcontentsline{toc}{chapter}{Bibliographie et webographie}
+
+\bibitem{siegwart} R. Siegwart, I. Nourbakhsh et D. Scaramuzza,
+\emph{Introduction to Autonomous Mobile Robots}, 2\textsuperscript{e} éd., MIT Press, 2011.
+
+\bibitem{thrun} S. Thrun, W. Burgard et D. Fox, \emph{Probabilistic Robotics}, MIT Press, 2005.
+
+\bibitem{macenski} S. Macenski, T. Foote, B. Gerkey, C. Lalancette et W. Woodall,
+« Robot Operating System 2: Design, architecture, and uses in the wild »,
+\emph{Science Robotics}, vol.~7, n\textsuperscript{o}~66, 2022.
+
+\bibitem{koenig} N. Koenig et A. Howard, « Design and use paradigms for Gazebo, an open-source
+multi-robot simulator », \emph{IEEE/RSJ IROS}, 2004.
+
+\bibitem{vfh} J. Borenstein et Y. Koren, « The vector field histogram -- fast obstacle avoidance
+for mobile robots », \emph{IEEE Transactions on Robotics and Automation}, vol.~7,
+n\textsuperscript{o}~3, 1991.
+
+\bibitem{ros2} Documentation de ROS 2 Lyrical, \url{https://docs.ros.org/en/lyrical/}
+
+\bibitem{gazebo} Documentation de Gazebo, \url{https://gazebosim.org/docs}
+
+\bibitem{rclc} Dépôt de la bibliothèque rclc, \url{https://github.com/ros2/rclc}
+
+\bibitem{laserscan} Message \texttt{LaserScan},
+\url{https://github.com/ros2/common_interfaces/blob/rolling/sensor_msgs/msg/LaserScan.msg}
+
+\bibitem{slam} SLAM Toolbox, \url{https://github.com/SteveMacenski/slam_toolbox}
+
+\bibitem{nav2} Documentation de Nav2, \url{https://docs.nav2.org/}
+\end{thebibliography}
+
+% ================================================================ annexe
+\appendix
+\titleformat{\chapter}[display]
+  {\normalfont\bfseries\color{iset}}{\Large Annexe \thechapter}{4pt}{\Huge}[\vspace{4pt}\titlerule]
+\chapter{Installation et exécution}
+
+Le code source est disponible à l'adresse :\\
+\url{https://github.com/mressid/lidar-warehouse-robot}
+
+\section*{Installation des paquets}
+\begin{lstlisting}[language=bash,numbers=none]
+sudo apt update
+sudo apt install git build-essential python3-colcon-common-extensions \
+  ros-lyrical-ros-gz-sim ros-lyrical-ros-gz-bridge ros-lyrical-rclc \
+  ros-lyrical-tf2-ros ros-lyrical-teleop-twist-keyboard
+\end{lstlisting}
+
+\section*{Construction et lancement}
+\begin{lstlisting}[language=bash,numbers=none]
+git clone https://github.com/mressid/lidar-warehouse-robot.git
+cd lidar-warehouse-robot/ros2_ws
+./build.sh
+source install/setup.bash
+ros2 launch lidar_bot sim.launch.py
+\end{lstlisting}
+
+\section*{Modes de fonctionnement}
+\begin{lstlisting}[language=bash,numbers=none]
+ros2 launch lidar_bot sim.launch.py mode:=wander     # evitement seul
+ros2 launch lidar_bot sim.launch.py mode:=manual     # conduite manuelle
+ros2 launch lidar_bot sim.launch.py headless:=true   # sans fenetre Gazebo
+# dans un second terminal, pour conduire au clavier :
+ros2 run teleop_twist_keyboard teleop_twist_keyboard
+\end{lstlisting}
+
+\end{document}
