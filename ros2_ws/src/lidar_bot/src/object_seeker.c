@@ -43,11 +43,13 @@
 #define ARRIVE_DISTANCE 0.65f /* from the LiDAR to the object's surface, m */
 #define GIVE_UP_TIME 20.0     /* without getting closer, s */
 
+/* sizes of the fixed tables */
 #define MAX_BEAMS 1440
 #define MAX_TRACKS 64
 #define MAX_DONE 128
 #define GRID 26 /* 1 m cells, -13..13 m */
 
+/* A 2D point, and a "track": one object followed from scan to scan. */
 typedef struct { float x, y; } vec_t;
 
 typedef struct {
@@ -57,23 +59,29 @@ typedef struct {
     double first_seen, last_seen, ref_time;
 } track_t;
 
+/* ROS publisher and the stop flag. */
 static rcl_publisher_t cmd_pub;
 static volatile sig_atomic_t stop_requested = 0;
 
+/* The robot's pose, from wheel odometry. */
 static vec_t robot;       /* odometry frame */
 static float robot_yaw;
 static bool have_odom = false;
 
+/* The latest scan. */
 static float range_of[MAX_BEAMS];  /* per beam; range_max when nothing was hit */
 static vec_t hit[MAX_BEAMS];       /* hit points, robot frame */
 static bool valid[MAX_BEAMS];
 static int beams;
 
+/* Memory: objects being watched, objects already dealt with, and how often each 1 m cell of the
+ * floor was visited. */
 static track_t tracks[MAX_TRACKS];
 static vec_t done[MAX_DONE];       /* visited or given up */
 static int done_count = 0, reached_count = 0;
 static unsigned visits[GRID][GRID];
 
+/* What the robot is doing now, with the timers and headings it needs. */
 static enum { SEARCH, GOTO, PAUSE } state = SEARCH;
 static int target = -1;
 static vec_t target_pos;
@@ -82,12 +90,14 @@ static double best_time, pause_until, explore_until, backup_until;
 static float explore_heading; /* odometry frame */
 static float last_heading;    /* odometry frame */
 
+/* Ctrl+C or a kill request: ask the main loop to finish. */
 static void on_signal(int signum)
 {
     (void)signum;
     stop_requested = 1;
 }
 
+/* Small maths helpers: angle kept in -pi..pi, value kept in lo..hi, distance. */
 static float wrap(float a)
 {
     return atan2f(sinf(a), cosf(a));
@@ -103,12 +113,14 @@ static float dist(vec_t a, vec_t b)
     return hypotf(a.x - b.x, a.y - b.y);
 }
 
+/* Change of frame: from "seen from the robot" to the fixed odometry frame. */
 static vec_t to_odom(vec_t p)
 {
     float c = cosf(robot_yaw), s = sinf(robot_yaw);
     return (vec_t){robot.x + c * p.x - s * p.y, robot.y + s * p.x + c * p.y};
 }
 
+/* And the other way round. */
 static vec_t to_robot(vec_t p)
 {
     float c = cosf(robot_yaw), s = sinf(robot_yaw);
@@ -116,6 +128,7 @@ static vec_t to_robot(vec_t p)
     return (vec_t){c * dx + s * dy, -s * dx + c * dy};
 }
 
+/* Has this object been visited or given up already? */
 static bool already_done(vec_t p)
 {
     for (int i = 0; i < done_count; i++)
@@ -124,6 +137,7 @@ static bool already_done(vec_t p)
     return false;
 }
 
+/* Remember it so that it is not chosen again. */
 static void mark_done(vec_t p)
 {
     if (done_count < MAX_DONE)
@@ -132,11 +146,13 @@ static void mark_done(vec_t p)
 
 /* ---------------------------------------------------------------- detection */
 
+/* An object was seen at p: update its track, or start a new one. */
 static void observe(vec_t p, float width, double now)
 {
     int best = -1, empty = -1;
     float best_d = 0.6f;
 
+    /* Find the known track closest to p (within 0.6 m), noting a free slot on the way. */
     for (int i = 0; i < MAX_TRACKS; i++) {
         if (!tracks[i].used) {
             empty = i;
@@ -148,16 +164,23 @@ static void observe(vec_t p, float width, double now)
             best = i;
         }
     }
+
+    /* Nothing close enough: this is a new object. */
     if (best < 0) {
         if (empty >= 0)
             tracks[empty] = (track_t){.used = true, .pos = p, .ref = p, .width = width,
                                       .first_seen = now, .last_seen = now, .ref_time = now};
         return;
     }
+
+    /* Known object: update it. */
     track_t *t = &tracks[best];
     t->pos = p;
     t->width = width;
     t->last_seen = now;
+
+    /* Every 1.5 s, compare with where it was: decide whether it moves or can be trusted as a
+     * real, still object. */
     if (now - t->ref_time >= 1.5) {
         if (dist(t->pos, t->ref) / (float)(now - t->ref_time) > 0.22f) { /* it moves */
             t->moving = true;
@@ -171,20 +194,25 @@ static void observe(vec_t p, float width, double now)
     }
 }
 
+/* Do two neighbouring beams hit the same thing? */
 static bool linked(int a, int b)
 {
     return valid[a] && valid[b] && dist(hit[a], hit[b]) < GAP;
 }
 
+/* Cut the scan into groups of points and keep those that look like a free-standing object. */
 static void detect_objects(double now)
 {
+    /* Choose where to start reading the circle. */
     int start = 0;
     while (start < beams && linked(start, (start + beams - 1) % beams))
         start++; /* begin at a break, so no group is cut at the end of the scan */
     if (start == beams)
         return;
 
+    /* Walk once around the scan, one group at a time. */
     for (int k = 0; k < beams;) {
+        /* Collect the group: all following beams linked to each other. */
         int first = (start + k) % beams, n = 1;
         if (!valid[first]) {
             k++;
@@ -196,6 +224,7 @@ static void detect_objects(double now)
         int before = (first + beams - 1) % beams, after = (last + 1) % beams;
         k += n;
 
+        /* Test 1: the size must be plausible. */
         float width = dist(hit[first], hit[last]);
         if (n < 3 || width < MIN_WIDTH || width > MAX_WIDTH)
             continue;
@@ -204,6 +233,7 @@ static void detect_objects(double now)
             range_of[after] < range_of[last] + DEPTH_STEP)
             continue;
 
+        /* Centre of the group, ignored if too far to be judged. */
         vec_t centre = {0, 0};
         for (int j = 0; j < n; j++) {
             centre.x += hit[(first + j) % beams].x / (float)n;
@@ -212,6 +242,7 @@ static void detect_objects(double now)
         if (hypotf(centre.x, centre.y) > DETECT_RANGE)
             continue;
 
+        /* Test 2: no other point may be near it (a wall or rack corner is not an object). */
         bool alone = true;
         for (int other = 0; other < beams && alone; other++) {
             if (!valid[other] || (other - first + beams) % beams < n)
@@ -223,10 +254,13 @@ static void detect_objects(double now)
                 }
             }
         }
+
+        /* It passed: record it in the odometry frame. */
         if (alone)
             observe(to_odom(centre), width, now);
     }
 
+    /* Forget tracks not seen for 1.5 s, except the current target. */
     for (int i = 0; i < MAX_TRACKS; i++)
         if (tracks[i].used && i != target && now - tracks[i].last_seen > 1.5)
             tracks[i].used = false;
@@ -237,6 +271,8 @@ static void detect_objects(double now)
 /* How far the robot can go in direction `heading` (robot frame) before it hits something. */
 static float free_distance(float heading, float half_width)
 {
+    /* Rotate every hit so that `heading` becomes the x axis, then keep the nearest point lying
+     * inside a corridor of the given half width. */
     float c = cosf(heading), s = sinf(heading), nearest = 8.0f;
     for (int i = 0; i < beams; i++) {
         if (!valid[i])
@@ -249,6 +285,7 @@ static float free_distance(float heading, float half_width)
     return nearest;
 }
 
+/* Publish one drive command: forward speed (m/s) and turn rate (rad/s). */
 static void send_velocity(float linear, float angular)
 {
     geometry_msgs__msg__Twist cmd = {0};
@@ -261,12 +298,16 @@ static void send_velocity(float linear, float angular)
 /* Drive toward `goal` (robot frame angle), going around obstacles. */
 static void steer(float goal, float need, double now)
 {
+    /* Recovering from a dead end: reverse (if there is room) while turning. */
     if (now < backup_until) {
         float behind = free_distance(PI, TIGHT_HALF_WIDTH);
         send_velocity(behind > 0.55f ? -0.15f : 0.0f, 0.3f);
         return;
     }
 
+    /* Try every heading, 5 degrees apart. Keep the clear one nearest to the goal, with a small
+     * preference for the previous choice to avoid zigzags. A second, narrower pass is used only
+     * if the first finds nothing. */
     float previous = wrap(last_heading - robot_yaw);
     float best_cost = 1e9f, heading = 0.0f, width = HALF_WIDTH;
     bool found = false;
@@ -285,12 +326,16 @@ static void steer(float goal, float need, double now)
             }
         }
     }
+
+    /* No way out in any direction: start backing up. */
     if (!found) { /* boxed in */
         backup_until = now + 1.5;
         return;
     }
     last_heading = wrap(robot_yaw + heading);
 
+    /* Turn toward that heading; drive forward only when roughly facing it, slower when an
+     * obstacle is near. */
     float turn = clampf(1.8f * heading, -MAX_TURN, MAX_TURN);
     float speed = 0.0f;
     if (fabsf(heading) < 0.5f) {
@@ -303,8 +348,10 @@ static void steer(float goal, float need, double now)
 /* Pick a direction that is open and leads where the robot has been least. */
 static void explore(double now)
 {
+    /* Is the current exploring direction still usable? */
     bool blocked = free_distance(wrap(explore_heading - robot_yaw), HALF_WIDTH) < 0.8f;
 
+    /* Pick a new one when it is blocked or has been followed for 4 s. */
     if (now >= explore_until || blocked) {
         float best_cost = 1e9f;
         for (int deg = -180; deg < 180; deg += 15) {
@@ -312,6 +359,8 @@ static void explore(double now)
             float free = free_distance(h, HALF_WIDTH);
             if (free < 1.2f)
                 continue;
+
+            /* How often have the cells this way been visited? Near cells count more. */
             float seen = 0.0f;
             for (float d = 1.0f; d <= fminf(free, 5.0f); d += 1.0f) {
                 vec_t p = to_odom((vec_t){d * cosf(h), d * sinf(h)});
@@ -319,6 +368,8 @@ static void explore(double now)
                 int cy = (int)clampf(p.y + GRID / 2, 0, GRID - 1);
                 seen += logf(1.0f + (float)visits[cx][cy]) / d;
             }
+
+            /* Lower is better: little visited, little turning, long free path, plus some chance. */
             float cost = seen + 0.5f * fabsf(h) - 0.3f * fminf(free, 5.0f) +
                          0.3f * (float)(rand() % 100) / 100.0f;
             if (cost < best_cost) {
@@ -333,6 +384,7 @@ static void explore(double now)
 
 /* ----------------------------------------------------------------- behaviour */
 
+/* Pick the nearest confirmed object not yet dealt with. */
 static void choose_target(double now)
 {
     float nearest = 1e9f;
@@ -343,6 +395,8 @@ static void choose_target(double now)
         nearest = dist(t->pos, robot);
         target = i;
     }
+
+    /* Found one: switch to driving toward it. */
     if (target >= 0) {
         state = GOTO;
         target_pos = tracks[target].pos;
@@ -353,6 +407,7 @@ static void choose_target(double now)
     }
 }
 
+/* Forget the current target and go back to searching. */
 static void drop_target(const char *why)
 {
     if (why) {
@@ -365,8 +420,10 @@ static void drop_target(const char *why)
     explore_until = 0;
 }
 
+/* Drive to the chosen object and decide when it is reached or hopeless. */
 static void go_to_target(double now)
 {
+    /* While it is still visible, refresh its position. */
     track_t *t = &tracks[target];
     if (now - t->last_seen < 0.5) {
         if (!t->confirmed) {
@@ -376,6 +433,7 @@ static void go_to_target(double now)
         target_pos = t->pos;
     }
 
+    /* Where it is, seen from the robot. */
     vec_t rel = to_robot(target_pos);
     float centre = hypotf(rel.x, rel.y);
     float bearing = atan2f(rel.y, rel.x);
@@ -386,6 +444,7 @@ static void go_to_target(double now)
         if (valid[i] && dist(hit[i], rel) < 0.7f)
             surface = fminf(surface, hypotf(hit[i].x, hit[i].y));
 
+    /* Nothing detected there: drop it if we are close, else aim for its centre. */
     if (surface > 1e8f) {
         if (centre < 1.2f) {
             drop_target("nothing is there any more");
@@ -394,6 +453,7 @@ static void go_to_target(double now)
         surface = centre;
     }
 
+    /* Arrived: face it, record the visit, then pause for 2 s. */
     if (surface <= ARRIVE_DISTANCE) {
         if (fabsf(bearing) > 0.35f) {
             send_velocity(0.0f, clampf(1.8f * bearing, -MAX_TURN, MAX_TURN));
@@ -408,6 +468,7 @@ static void go_to_target(double now)
         return;
     }
 
+    /* Give up if no progress has been made for too long. */
     if (surface < best_distance - 0.25f) {
         best_distance = surface;
         best_time = now;
@@ -416,9 +477,12 @@ static void go_to_target(double now)
         drop_target("cannot get closer");
         return;
     }
+
+    /* Otherwise keep driving toward it. */
     steer(bearing, clampf(surface - 0.3f, 0.35f, 1.0f), now);
 }
 
+/* Called for every scan: this is the heartbeat of the robot. */
 static void on_scan(const void *msgin)
 {
     const sensor_msgs__msg__LaserScan *scan = msgin;
@@ -426,6 +490,7 @@ static void on_scan(const void *msgin)
         return;
     double now = scan->header.stamp.sec + scan->header.stamp.nanosec * 1e-9;
 
+    /* Convert the distances into points, marking which beams hit something. */
     beams = scan->ranges.size < MAX_BEAMS ? (int)scan->ranges.size : MAX_BEAMS;
     for (int i = 0; i < beams; i++) {
         float r = scan->ranges.data[i];
@@ -439,10 +504,12 @@ static void on_scan(const void *msgin)
         hit[i] = (vec_t){range_of[i] * cosf(a), range_of[i] * sinf(a)};
     }
 
+    /* Count a visit to the cell the robot is in. */
     int cx = (int)clampf(robot.x + GRID / 2, 0, GRID - 1);
     int cy = (int)clampf(robot.y + GRID / 2, 0, GRID - 1);
     visits[cx][cy]++;
 
+    /* Look for objects, then act according to the current state. */
     detect_objects(now);
 
     if (state == PAUSE) {
@@ -460,6 +527,7 @@ static void on_scan(const void *msgin)
         explore(now);
 }
 
+/* Store position and heading (for a flat robot, the yaw comes from z and w). */
 static void on_odom(const void *msgin)
 {
     const nav_msgs__msg__Odometry *odom = msgin;
@@ -470,6 +538,7 @@ static void on_odom(const void *msgin)
     have_odom = true;
 }
 
+/* Stop main() with a message if an rcl call fails. */
 #define CHECK(call)                                                          \
     do {                                                                     \
         if ((call) != RCL_RET_OK) {                                          \
@@ -481,6 +550,7 @@ static void on_odom(const void *msgin)
 
 int main(int argc, char **argv)
 {
+    /* ROS handles, all empty until initialised below. */
     rcl_allocator_t allocator = rcl_get_default_allocator();
     rclc_support_t support;
     rcl_node_t node = rcl_get_zero_initialized_node();
@@ -491,13 +561,17 @@ int main(int argc, char **argv)
     sensor_msgs__msg__LaserScan scan_msg;
     nav_msgs__msg__Odometry odom_msg;
 
+    /* Set up output and catch Ctrl+C. */
     setvbuf(stdout, NULL, _IOLBF, 0); /* show messages at once under ros2 launch */
     cmd_pub = rcl_get_zero_initialized_publisher();
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
 
+    /* Start ROS and create the node. */
     CHECK(rclc_support_init(&support, argc, (const char *const *)argv, &allocator));
     CHECK(rclc_node_init_default(&node, "object_seeker", "", &support));
+
+    /* Publish /cmd_vel; listen to the LiDAR and the odometry. */
     CHECK(rclc_publisher_init_default(
         &cmd_pub, &node, ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Twist), "/cmd_vel"));
     CHECK(rclc_subscription_init_default(
@@ -505,18 +579,25 @@ int main(int argc, char **argv)
         "/lidar/scan"));
     CHECK(rclc_subscription_init_default(
         &odom_sub, &node, ROSIDL_GET_MSG_TYPE_SUPPORT(nav_msgs, msg, Odometry), "/odom"));
+
+    /* Prepare the memory for incoming messages. */
     if (!sensor_msgs__msg__LaserScan__init(&scan_msg) || !nav_msgs__msg__Odometry__init(&odom_msg))
         return 1;
+
+    /* Register the callbacks: odometry, scan and speed limit. */
     CHECK(rclc_executor_init(&executor, &support.context, 3, &allocator));
     CHECK(rclc_executor_add_subscription(&executor, &odom_sub, &odom_msg, on_odom, ON_NEW_DATA));
     CHECK(rclc_executor_add_subscription(&executor, &scan_sub, &scan_msg, on_scan, ON_NEW_DATA));
     CHECK(speed_subscribe(&speed_sub, &node, &executor));
 
+    /* Main loop: handle messages until asked to stop. */
     while (!stop_requested && rcl_context_is_valid(&support.context))
         rclc_executor_spin_some(&executor, RCL_MS_TO_NS(100));
 
+    /* The drive keeps the last command, so stop the robot. */
     send_velocity(0.0f, 0.0f);
 
+    /* Release everything. */
     CHECK(rclc_executor_fini(&executor));
     CHECK(rcl_subscription_fini(&scan_sub, &node));
     CHECK(rcl_subscription_fini(&odom_sub, &node));

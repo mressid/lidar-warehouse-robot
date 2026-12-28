@@ -24,6 +24,7 @@
 
 #define PI 3.14159265
 
+/* how many pieces, and the rules */
 #define WALLS 4
 #define PEOPLE 5
 #define MOVERS (WALLS + PEOPLE)
@@ -32,6 +33,7 @@
 #define POINTS_PER_PIECE 3 /* a new wall or person every this many points */
 #define LIVES 3
 
+/* speeds and sizes of the pieces */
 #define WALL_SPEED 0.2    /* m/s */
 #define PERSON_SPEED 0.3  /* m/s */
 #define WALL_HALF_LONG 0.7
@@ -40,10 +42,12 @@
 #define COLLECT_DISTANCE 0.45 /* m */
 #define POINT_TIMEOUT 90.0    /* move a point nobody reaches, s */
 
+/* A point, and a rectangle given by its centre and half sizes. */
 typedef struct {
     double x, y;
 } vec_t;
 
+/* One wall or person: where it is, where it is going and its ROS connections. */
 typedef struct {
     double cx, cy, hx, hy; /* centre and half sizes */
 } rect_t;
@@ -75,12 +79,14 @@ typedef struct {
     nav_msgs__msg__Odometry odom;
 } mover_t;
 
+/* ROS objects and the state of all pieces. */
 static volatile sig_atomic_t stop_requested = 0;
 static mover_t movers[MOVERS];
 static rcl_publisher_t goal_pub;
 static rcl_client_t pose_client;
 static rcl_node_t node;
 
+/* The robot and the point it must reach. */
 static vec_t robot, point;
 
 /* Moves waiting to be sent, one per piece and one for the point. Gazebo drops
@@ -90,18 +96,22 @@ static struct {
     vec_t p;
     double z, yaw;
 } moves[MOVERS + 1];
+
+/* Progress of the game: pending request, clock, score and lives. */
 static bool request_open;
 static double request_sent;
 static double robot_yaw, now, point_since, next_tick, next_marker;
 static bool have_robot, started;
 static int score, best, lives = LIVES, active_walls, active_people;
 
+/* Ctrl+C or a kill request: ask the main loop to finish. */
 static void on_signal(int signum)
 {
     (void)signum;
     stop_requested = 1;
 }
 
+/* Small maths helpers: random number, distance, yaw from a quaternion. */
 static double uniform(double lo, double hi) { return lo + (hi - lo) * rand() / RAND_MAX; }
 static double dist(vec_t a, vec_t b) { return hypot(a.x - b.x, a.y - b.y); }
 static double yaw_of(const geometry_msgs__msg__Quaternion *q) { return 2.0 * atan2(q->z, q->w); }
@@ -111,8 +121,11 @@ static double yaw_of(const geometry_msgs__msg__Quaternion *q) { return 2.0 * ata
 /* Is a box of half sizes (hx, hy) at p clear of the walls, racks and props? */
 static bool clear_of_world(vec_t p, double hx, double hy, double margin)
 {
+    /* Inside the outer walls? */
     if (fabs(p.x) + hx + margin > 9.9 || fabs(p.y) + hy + margin > 6.9)
         return false;
+
+    /* And not overlapping any rack or prop? */
     for (size_t i = 0; i < sizeof(fixed) / sizeof(fixed[0]); i++)
         if (fabs(p.x - fixed[i].cx) < fixed[i].hx + hx + margin &&
             fabs(p.y - fixed[i].cy) < fixed[i].hy + hy + margin)
@@ -120,6 +133,7 @@ static bool clear_of_world(vec_t p, double hx, double hy, double margin)
     return true;
 }
 
+/* Is the point in one of the lanes used by the workers and the cart? */
 static bool on_lane(vec_t p, double reach)
 {
     for (size_t i = 0; i < sizeof(lanes) / sizeof(lanes[0]); i++)
@@ -128,6 +142,7 @@ static bool on_lane(vec_t p, double reach)
     return false;
 }
 
+/* Footprint of a piece; a wall depends on the direction it slides. */
 static void half_sizes(const mover_t *m, double *hx, double *hy)
 {
     if (!m->wall) {
@@ -148,17 +163,21 @@ static vec_t from_robot(vec_t p)
 /* Distance to the robot's outline (x -0.33..0.17, y -0.225..0.225). */
 static double to_body(vec_t p)
 {
+    /* How far the point lies outside the robot rectangle, on each axis. */
     vec_t q = from_robot(p);
     double dx = fmax(fmax(-0.33 - q.x, q.x - 0.17), 0.0);
     double dy = fmax(fabs(q.y) - 0.225, 0.0);
     return hypot(dx, dy);
 }
 
+/* Does this piece hit the robot? */
 static bool touches(const mover_t *m)
 {
+    /* A person is a circle. */
     if (!m->wall)
         return to_body(m->pos) < PERSON_RADIUS + 0.02;
 
+    /* A wall is a thin box: test points spread all over it. */
     double hx, hy;
     half_sizes(m, &hx, &hy);
     for (double x = -hx; x <= hx + 1e-6; x += 2 * hx / ceil(2 * hx / 0.07))
@@ -170,18 +189,23 @@ static bool touches(const mover_t *m)
 
 /* ------------------------------------------------------------------ teleport */
 
+/* Index MOVERS stands for the green point. */
 static const char *piece_name(int i) { return i < MOVERS ? movers[i].name : "point"; }
 
 static void send_next_move(void)
 {
+    /* Wait for the previous reply (but no longer than 1 s). */
     if (request_open && now - request_sent < 1.0)
         return;
+
+    /* Find the next piece waiting to be moved. */
     int i = 0;
     while (i <= MOVERS && !moves[i].waiting)
         i++;
     if (i > MOVERS)
         return;
 
+    /* Build the request: which model, and its new position and heading. */
     ros_gz_interfaces__srv__SetEntityPose_Request request;
     int64_t sequence;
     if (!ros_gz_interfaces__srv__SetEntityPose_Request__init(&request))
@@ -194,6 +218,8 @@ static void send_next_move(void)
     request.pose.position.z = moves[i].z;
     request.pose.orientation.z = sin(moves[i].yaw / 2);
     request.pose.orientation.w = cos(moves[i].yaw / 2);
+
+    /* Send it; after a move, ignore that piece for a second. */
     if (rcl_send_request(&pose_client, &request, &sequence) != RCL_RET_OK) {
         rcl_reset_error();
     } else {
@@ -206,6 +232,7 @@ static void send_next_move(void)
     ros_gz_interfaces__srv__SetEntityPose_Request__fini(&request);
 }
 
+/* Queue a move; send_next_move() does the actual request. */
 static void set_pose(int i, vec_t p, double z, double yaw)
 {
     moves[i].waiting = true;
@@ -214,6 +241,7 @@ static void set_pose(int i, vec_t p, double z, double yaw)
     moves[i].yaw = yaw;
 }
 
+/* Gazebo answered: send the next queued move. */
 static void on_pose_reply(const void *msgin)
 {
     const ros_gz_interfaces__srv__SetEntityPose_Response *reply = msgin;
@@ -223,6 +251,7 @@ static void on_pose_reply(const void *msgin)
     send_next_move();
 }
 
+/* Drive a piece, in the piece's own frame. */
 static void send_velocity(mover_t *m, double forward, double sideways, double turn)
 {
     geometry_msgs__msg__Twist cmd = {0};
@@ -238,7 +267,9 @@ static void send_velocity(mover_t *m, double forward, double sideways, double tu
 /* Put a wall or person somewhere new, often between the robot and its point. */
 static void appear(mover_t *m)
 {
+    /* Try random places until one is allowed. */
     for (int attempt = 0; attempt < 60; attempt++) {
+        /* Half of the early attempts aim between the robot and its point, to be in the way. */
         vec_t p;
         m->along_x = rand() % 2;
         if (attempt < 20 && rand() % 2) {
@@ -248,11 +279,15 @@ static void appear(mover_t *m)
         } else {
             p = (vec_t){uniform(-9, 9), uniform(-6.3, 6.3)};
         }
+
+        /* Reject places that are blocked or unfair (too close to the robot or point). */
         double hx, hy;
         half_sizes(m, &hx, &hy);
         if (!clear_of_world(p, hx, hy, 0.15) || on_lane(p, hy + 0.4) || dist(p, robot) < 2.0 ||
             dist(p, point) < 1.3)
             continue;
+
+        /* Accepted: give it a direction and teleport it there. */
         m->pos = p;
         m->heading = m->wall ? (m->along_x ? 0.0 : PI / 2) + (rand() % 2 ? PI : 0.0)
                              : uniform(-PI, PI);
@@ -265,6 +300,7 @@ static void appear(mover_t *m)
     }
 }
 
+/* Take a piece off the floor and stop it. */
 static void park(int i)
 {
     movers[i].active = false;
@@ -273,6 +309,7 @@ static void park(int i)
     set_pose(i, (vec_t){-8.0 + 2.0 * i, -12.0}, 0.01, 0.0);
 }
 
+/* Choose a free place at least 4 m from the robot. */
 static void new_point(void)
 {
     for (int attempt = 0; attempt < 200; attempt++) {
@@ -286,6 +323,7 @@ static void new_point(void)
     }
 }
 
+/* Add one more obstacle, alternating between walls and people. */
 static void add_piece(void)
 {
     bool wall = active_walls <= active_people && active_walls < WALLS;
@@ -299,6 +337,7 @@ static void add_piece(void)
         *(wall ? &active_walls : &active_people) += 1;
 }
 
+/* Reset score and pieces, then place the starting obstacles. */
 static void new_game(void)
 {
     score = 0;
@@ -316,10 +355,13 @@ static void new_game(void)
 
 static void move(mover_t *m)
 {
+    /* Speed of this piece, and the spot just ahead of it. */
     double speed = m->wall ? WALL_SPEED : PERSON_SPEED, hx, hy;
     half_sizes(m, &hx, &hy);
     vec_t ahead = {m->pos.x + 0.4 * cos(m->heading), m->pos.y + 0.4 * sin(m->heading)};
 
+    /* Turn when the way is blocked, or now and then: a wall reverses, a person picks a new
+     * direction. */
     if (!clear_of_world(ahead, hx, hy, 0.05) || on_lane(ahead, hy + 0.3)) {
         m->heading += m->wall ? PI : uniform(PI / 2, 3 * PI / 2);
     } else if (now >= m->turn_at) {
@@ -337,8 +379,10 @@ static void move(mover_t *m)
 
 /* ------------------------------------------------------------------- referee */
 
+/* The referee, called ten times a second. */
 static void tick(void)
 {
+    /* Start only once every piece exists and Gazebo accepts moves. */
     if (!started) {
         bool ready = false;
         for (int i = 0; i < MOVERS; i++)
@@ -353,6 +397,7 @@ static void tick(void)
         return;
     }
 
+    /* Move the active pieces and check each one for a hit. */
     for (int i = 0; i < MOVERS; i++) {
         mover_t *m = &movers[i];
         if (!m->active || moves[i].waiting) /* not on the floor yet */
@@ -371,6 +416,8 @@ static void tick(void)
         }
     }
 
+    /* Point collected: score, maybe add an obstacle, shuffle one. Or move a point nobody has
+     * reached for too long. */
     if (dist(robot, point) < COLLECT_DISTANCE) {
         score++;
         best = score > best ? score : best;
@@ -388,9 +435,12 @@ static void tick(void)
         new_point();
     }
 
+    /* Tell the driver where to go. */
     geometry_msgs__msg__Point goal = {point.x, point.y, 0.0};
     if (rcl_publish(&goal_pub, &goal, NULL) != RCL_RET_OK)
         rcl_reset_error();
+
+    /* Show the green point at that place. */
     if (now >= next_marker) { /* repeated in case a request is lost */
         next_marker = now + 2.0;
         set_pose(MOVERS, point, 0.0, 0.0);
@@ -399,6 +449,7 @@ static void tick(void)
 
 /* ----------------------------------------------------------------- callbacks */
 
+/* Exact robot pose; its time stamps also serve as the game clock. */
 static void on_robot(const void *msgin)
 {
     const nav_msgs__msg__Odometry *odom = msgin;
@@ -413,6 +464,7 @@ static void on_robot(const void *msgin)
     }
 }
 
+/* A piece reports its position. */
 static void on_mover(const void *msgin, void *context)
 {
     const nav_msgs__msg__Odometry *odom = msgin;
@@ -424,6 +476,7 @@ static void on_mover(const void *msgin, void *context)
     m->yaw = yaw_of(&odom->pose.pose.orientation);
 }
 
+/* Stop main() with a message if an rcl call fails. */
 #define CHECK(call)                                                          \
     do {                                                                     \
         if ((call) != RCL_RET_OK) {                                          \
@@ -435,6 +488,7 @@ static void on_mover(const void *msgin, void *context)
 
 int main(int argc, char **argv)
 {
+    /* ROS handles, all empty until initialised below. */
     rcl_allocator_t allocator = rcl_get_default_allocator();
     rclc_support_t support;
     rcl_subscription_t robot_sub = rcl_get_zero_initialized_subscription();
@@ -443,6 +497,7 @@ int main(int argc, char **argv)
     ros_gz_interfaces__srv__SetEntityPose_Response reply;
     char topic[64];
 
+    /* Set up output, random numbers and Ctrl+C. */
     setvbuf(stdout, NULL, _IOLBF, 0); /* show messages at once under ros2 launch */
     srand((unsigned)time(NULL));
     node = rcl_get_zero_initialized_node();
@@ -451,6 +506,7 @@ int main(int argc, char **argv)
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
 
+    /* Start ROS; publish the goal and prepare the client that moves models in Gazebo. */
     CHECK(rclc_support_init(&support, argc, (const char *const *)argv, &allocator));
     CHECK(rclc_node_init_default(&node, "game", "", &support));
     CHECK(rclc_publisher_init_default(
@@ -458,6 +514,8 @@ int main(int argc, char **argv)
     CHECK(rclc_client_init_default(&pose_client, &node,
                                    ROSIDL_GET_SRV_TYPE_SUPPORT(ros_gz_interfaces, srv, SetEntityPose),
                                    "/world/warehouse/set_pose"));
+
+    /* Listen to the robot's position and to the service replies. */
     if (!nav_msgs__msg__Odometry__init(&robot_odom) ||
         !ros_gz_interfaces__srv__SetEntityPose_Response__init(&reply))
         return 1;
@@ -469,6 +527,7 @@ int main(int argc, char **argv)
                                          ON_NEW_DATA));
     CHECK(rclc_executor_add_client(&executor, &pose_client, &reply, on_pose_reply));
 
+    /* For each piece: its name, a speed publisher and a position subscription. */
     for (int i = 0; i < MOVERS; i++) {
         mover_t *m = &movers[i];
         m->wall = i < WALLS;
@@ -488,14 +547,17 @@ int main(int argc, char **argv)
                                                           on_mover, m, ON_NEW_DATA));
     }
 
+    /* Main loop: handle messages until asked to stop. */
     while (!stop_requested && rcl_context_is_valid(&support.context))
         rclc_executor_spin_some(&executor, RCL_MS_TO_NS(100));
 
+    /* Stop the pieces and print the result. */
     for (int i = 0; i < MOVERS; i++)
         send_velocity(&movers[i], 0, 0, 0);
     if (have_robot)
         printf("Final score %d, best %d.\n", score, best);
 
+    /* Release everything. */
     CHECK(rclc_executor_fini(&executor));
     CHECK(rcl_subscription_fini(&robot_sub, &node));
     CHECK(rcl_client_fini(&pose_client, &node));

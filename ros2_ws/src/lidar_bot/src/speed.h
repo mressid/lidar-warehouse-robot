@@ -24,8 +24,12 @@ static float max_speed = SPEED_DEFAULT;
 static void on_max_speed(const void *msgin)
 {
     const std_msgs__msg__Float32 *msg = msgin;
+
+    /* Ignore NaN and infinity: they would slip past the limits below. */
     if (!isfinite(msg->data))
         return;
+
+    /* Keep the request within the limits, then report what was applied. */
     max_speed = fmaxf(SPEED_MIN, fminf(SPEED_MAX, msg->data));
     printf("Max speed is now %.2f m/s (asked %.2f, limits %.1f to %.1f).\n", max_speed, msg->data,
            SPEED_MIN, SPEED_MAX);
@@ -35,7 +39,10 @@ static void on_max_speed(const void *msgin)
 static rcl_ret_t speed_subscribe(rcl_subscription_t *sub, rcl_node_t *node,
                                  rclc_executor_t *executor)
 {
+    /* Storage for the incoming message; it must outlive this function. */
     static std_msgs__msg__Float32 msg;
+
+    /* Create the subscription, then give it to the executor with its callback. */
     rcl_ret_t result = rclc_subscription_init_default(
         sub, node, ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Float32), "/max_speed");
     if (result != RCL_RET_OK)

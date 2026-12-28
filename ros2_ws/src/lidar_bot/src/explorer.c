@@ -56,10 +56,12 @@
 #define MEMORY_RANGE 6.0f   /* how far a scan redraws it, m */
 #define TOO_CLOSE 0.45f     /* back away from anything this near, m */
 
+/* A 2D point, in metres. */
 typedef struct {
     float x, y;
 } vec_t;
 
+/* Stop flag and publishers (drive command, path shown in RViz). */
 static volatile sig_atomic_t stop_requested = 0;
 static rcl_publisher_t cmd_pub, path_pub;
 
@@ -93,16 +95,19 @@ static bool done;
 static bool follow, have_wanted;
 static vec_t wanted; /* follow mode: where to go, map frame */
 
+/* Steering memory, and the path message that is reused for publishing. */
 static float last_heading; /* map frame */
 static double backup_until;
 static nav_msgs__msg__Path path_msg;
 
+/* Ctrl+C or a kill request: ask the main loop to finish. */
 static void on_signal(int signum)
 {
     (void)signum;
     stop_requested = 1;
 }
 
+/* Small maths helpers: angle kept in -pi..pi, value kept in lo..hi, distance. */
 static float wrap(float a) { return atan2f(sinf(a), cosf(a)); }
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 static float dist(vec_t a, vec_t b) { return hypotf(a.x - b.x, a.y - b.y); }
@@ -119,6 +124,7 @@ static float robot_yaw(void) { return wrap(correction_yaw + odom_yaw); }
 
 /* ----------------------------------------------------------------- map cells */
 
+/* Grid cell containing a point, or -1 if the point is off the map. */
 static int cell_of(vec_t p)
 {
     const nav_msgs__msg__MapMetaData *info = &map_msg.info;
@@ -129,6 +135,7 @@ static int cell_of(vec_t p)
     return y * (int)info->width + x;
 }
 
+/* The reverse: the point at the middle of a cell. */
 static vec_t centre_of(int cell)
 {
     const nav_msgs__msg__MapMetaData *info = &map_msg.info;
@@ -137,6 +144,7 @@ static vec_t centre_of(int cell)
                    (float)info->origin.position.y + ((float)(cell / w) + 0.5f) * info->resolution};
 }
 
+/* The map grows while exploring: enlarge the search arrays when needed. */
 static bool resize(size_t n)
 {
     if (n <= cells)
@@ -193,6 +201,7 @@ static int frontier_size(int first)
     return count;
 }
 
+/* Was a goal near here already visited or abandoned? */
 static bool is_skipped(vec_t p)
 {
     for (int i = 0; i < skipped_count; i++)
@@ -201,6 +210,7 @@ static bool is_skipped(vec_t p)
     return false;
 }
 
+/* Add a goal to that list (the oldest entry is overwritten when full). */
 static void skip(vec_t p)
 {
     skipped[skipped_count % MAX_SKIPPED] = p;
@@ -224,6 +234,7 @@ static bool unknown_near(vec_t p)
 
 /* ------------------------------------------------------------------ planning */
 
+/* Publish the path so that RViz can draw it. */
 static void publish_path(void)
 {
     path_msg.poses.size = (size_t)path_length;
@@ -240,6 +251,7 @@ static void publish_path(void)
 /* Search the map outward from the robot: choose a goal and the way to it. */
 static void plan(double now)
 {
+    /* Read the map and locate the robot on it. */
     int w = (int)map_msg.info.width, h = (int)map_msg.info.height;
     size_t n = (size_t)w * (size_t)h;
     const int8_t *d = map_msg.data.data;
@@ -290,6 +302,7 @@ static void plan(double now)
             }
     }
 
+    /* Choose the goal among the cells the search could reach. */
     int target = -1;
     if (follow) { /* as near to the wanted point as the robot can get */
         float nearest = 1e9f;
@@ -340,6 +353,8 @@ static void plan(double now)
 /* How far the robot can go in direction `heading` (robot frame) before it hits something. */
 static float free_distance(float heading, float half_width)
 {
+    /* Rotate every hit so that `heading` becomes the x axis, then keep the nearest point lying
+     * inside a corridor of the given half width. */
     float c = cosf(heading), s = sinf(heading), nearest = 8.0f;
     for (int i = 0; i < beams; i++) {
         if (!valid[i])
@@ -352,6 +367,7 @@ static float free_distance(float heading, float half_width)
     return nearest;
 }
 
+/* Publish one drive command: forward speed (m/s) and turn rate (rad/s). */
 static void send_velocity(float linear, float angular)
 {
     geometry_msgs__msg__Twist cmd = {0};
@@ -364,12 +380,15 @@ static void send_velocity(float linear, float angular)
 /* Drive toward `bearing` (robot frame angle), going around obstacles. */
 static void steer(float bearing, float need, double now)
 {
+    /* Recovering from a dead end: reverse (if there is room) while turning. */
     if (now < backup_until) {
         float behind = free_distance(PI, TIGHT_HALF_WIDTH);
         send_velocity(behind > 0.55f ? -0.15f : 0.0f, 0.3f);
         return;
     }
 
+    /* Try every heading, 5 degrees apart, and keep the clear one nearest to the goal. A second,
+     * narrower pass is used only if the first finds nothing. */
     float previous = wrap(last_heading - robot_yaw());
     float best_cost = 1e9f, heading = 0.0f;
     bool found = false;
@@ -388,12 +407,15 @@ static void steer(float bearing, float need, double now)
             }
         }
     }
+
+    /* No way out in any direction: start backing up. */
     if (!found) { /* boxed in */
         backup_until = now + 1.5;
         return;
     }
     last_heading = wrap(robot_yaw() + heading);
 
+    /* Drive forward only when roughly facing the heading, slower near obstacles. */
     float speed = 0.0f;
     if (fabsf(heading) < 0.5f) {
         speed = clampf(0.7f * (free_distance(0.0f, TIGHT_HALF_WIDTH) - 0.3f), 0.0f, max_speed);
@@ -404,6 +426,7 @@ static void steer(float bearing, float need, double now)
 
 /* ----------------------------------------------------------------- behaviour */
 
+/* Surface of the cells whose content is known, in square metres. */
 static float mapped_area(void)
 {
     size_t known = 0;
@@ -412,14 +435,18 @@ static float mapped_area(void)
     return (float)known * map_msg.info.resolution * map_msg.info.resolution;
 }
 
+/* Exploration behaviour, run on every scan. */
 static void explore(double now)
 {
     vec_t robot = robot_position();
 
+    /* Finished: stay still. */
     if (done) {
         send_velocity(0.0f, 0.0f);
         return;
     }
+
+    /* Replan once per second; after 5 plans with no goal, the map is complete. */
     if (now >= next_plan) {
         next_plan = now + 1.0;
         plan(now);
@@ -430,11 +457,14 @@ static void explore(double now)
             printf("MAP COMPLETE: %.0f m2 mapped in %.0f s.\n", mapped_area(), now - start_time);
         }
     }
+
+    /* Nowhere to go yet: wait. */
     if (!have_goal || path_length == 0) {
         send_velocity(0.0f, 0.0f);
         return;
     }
 
+    /* Goal reached, or no progress for too long: move on to another one. */
     float left = dist(goal, robot);
     if (left < GOAL_REACHED) {
         printf("Explored (%.1f, %.1f), %.0f m2 mapped so far.\n", goal.x, goal.y, mapped_area());
@@ -452,6 +482,7 @@ static void explore(double now)
         return;
     }
 
+    /* Steer toward the first path point that is at least LOOK_AHEAD away. */
     vec_t next = goal;
     for (int i = 0; i < path_length; i++)
         if (dist(path[i], robot) >= LOOK_AHEAD) {
@@ -464,6 +495,7 @@ static void explore(double now)
 
 /* ---------------------------------------------------------------- follow mode */
 
+/* Create the grid that follow mode draws itself (centred on the start). */
 static bool make_memory(void)
 {
     map_msg.info.resolution = MEMORY_CELL;
@@ -481,9 +513,12 @@ static bool make_memory(void)
 /* Erase what the beams pass through, then draw what they end on. */
 static void remember_scan(void)
 {
+    /* Robot pose used to place the hits on the grid. */
     vec_t robot = robot_position();
     float c = cosf(robot_yaw()), s = sinf(robot_yaw());
 
+    /* Two passes: first clear along every beam, then mark every hit, so that one beam cannot
+     * erase what another one saw. */
     for (int drawing = 0; drawing < 2; drawing++)
         for (int i = 0; i < beams; i++) {
             float r = hypotf(hit[i].x, hit[i].y);
@@ -508,6 +543,7 @@ static void remember_scan(void)
 /* Something is about to touch the front or the back: move straight away from it. */
 static bool dodge(void)
 {
+    /* Find the closest point straight ahead or behind. */
     vec_t near = {0, 0};
     float nearest = TOO_CLOSE;
     for (int i = 0; i < beams; i++)
@@ -517,6 +553,8 @@ static bool dodge(void)
         }
     if (nearest >= TOO_CLOSE)
         return false;
+
+    /* In front: reverse while turning away. Behind: move forward. */
     if (near.x > 0.0f && free_distance(PI, TIGHT_HALF_WIDTH) > 0.6f) {
         send_velocity(-0.3f, near.y > 0.0f ? -0.6f : 0.6f);
         return true;
@@ -528,19 +566,24 @@ static bool dodge(void)
     return false;
 }
 
+/* Game behaviour, run on every scan. */
 static void chase(double now)
 {
     vec_t robot = robot_position();
 
+    /* Update the grid, and replan about three times a second. */
     remember_scan();
     if (now >= next_plan) {
         next_plan = now + 0.3;
         plan(now);
         publish_path();
     }
+
+    /* Safety first: get out of the way of anything very close. */
     if (dodge())
         return;
 
+    /* Steer toward the path point LOOK_AHEAD away. */
     vec_t next = path_length > 0 ? goal : wanted;
     for (int i = 0; i < path_length; i++)
         if (dist(path[i], robot) >= LOOK_AHEAD) {
@@ -553,11 +596,13 @@ static void chase(double now)
 
 /* ----------------------------------------------------------------- callbacks */
 
+/* Called for every scan: this is the heartbeat of the robot. */
 static void on_scan(const void *msgin)
 {
     const sensor_msgs__msg__LaserScan *scan = msgin;
     double now = scan->header.stamp.sec + scan->header.stamp.nanosec * 1e-9;
 
+    /* Convert the distances into points in the robot frame. */
     beams = scan->ranges.size < MAX_BEAMS ? (int)scan->ranges.size : MAX_BEAMS;
     for (int i = 0; i < beams; i++) {
         float r = scan->ranges.data[i];
@@ -570,15 +615,20 @@ static void on_scan(const void *msgin)
         hit[i] = (vec_t){r * cosf(a), r * sinf(a)};
     }
 
+    /* Game mode only needs odometry and a point to reach. */
     if (follow) {
         if (have_odom && have_wanted)
             chase(now);
         return;
     }
+
+    /* Exploring needs odometry, the SLAM correction and a map. */
     if (!have_odom || !have_correction || !have_map) {
         send_velocity(0.0f, 0.0f);
         return;
     }
+
+    /* Note when exploring began, for the final report. */
     if (start_time == 0.0) {
         start_time = now;
         printf("Map received. Exploring.\n");
@@ -586,6 +636,7 @@ static void on_scan(const void *msgin)
     explore(now);
 }
 
+/* Store position and heading from wheel odometry. */
 static void on_odom(const void *msgin)
 {
     const nav_msgs__msg__Odometry *odom = msgin;
@@ -596,6 +647,7 @@ static void on_odom(const void *msgin)
     have_odom = true;
 }
 
+/* Keep only the map -> odom transform: SLAM's correction of the odometry. */
 static void on_tf(const void *msgin)
 {
     const tf2_msgs__msg__TFMessage *tf = msgin;
@@ -611,6 +663,7 @@ static void on_tf(const void *msgin)
     }
 }
 
+/* A point to reach, sent by the game. */
 static void on_goal(const void *msgin)
 {
     const geometry_msgs__msg__Point *point = msgin;
@@ -621,12 +674,14 @@ static void on_goal(const void *msgin)
     have_wanted = true;
 }
 
+/* A new SLAM map arrived. */
 static void on_map(const void *msgin)
 {
     (void)msgin; /* the executor already wrote it into map_msg */
     have_map = true;
 }
 
+/* Stop main() with a message if an rcl call fails. */
 #define CHECK(call)                                                          \
     do {                                                                     \
         if ((call) != RCL_RET_OK) {                                          \
@@ -638,6 +693,7 @@ static void on_map(const void *msgin)
 
 int main(int argc, char **argv)
 {
+    /* ROS handles and message buffers, all empty until initialised below. */
     rcl_allocator_t allocator = rcl_get_default_allocator();
     rclc_support_t support;
     rcl_node_t node = rcl_get_zero_initialized_node();
@@ -660,6 +716,7 @@ int main(int argc, char **argv)
     rmw_qos_profile_t tf_qos = rmw_qos_profile_default;
     tf_qos.depth = 100;
 
+    /* Set up output, catch Ctrl+C and read the --follow option. */
     setvbuf(stdout, NULL, _IOLBF, 0); /* show messages at once under ros2 launch */
     cmd_pub = rcl_get_zero_initialized_publisher();
     path_pub = rcl_get_zero_initialized_publisher();
@@ -668,12 +725,17 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++)
         follow = follow || strcmp(argv[i], "--follow") == 0;
 
+    /* Start ROS and create the node. */
     CHECK(rclc_support_init(&support, argc, (const char *const *)argv, &allocator));
     CHECK(rclc_node_init_default(&node, "explorer", "", &support));
+
+    /* Outputs: drive command and path. */
     CHECK(rclc_publisher_init_default(
         &cmd_pub, &node, ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Twist), "/cmd_vel"));
     CHECK(rclc_publisher_init_default(
         &path_pub, &node, ROSIDL_GET_MSG_TYPE_SUPPORT(nav_msgs, msg, Path), "/explorer/path"));
+
+    /* Inputs: scan, odometry, transforms, map and game goal. */
     CHECK(rclc_subscription_init_default(
         &scan_sub, &node, ROSIDL_GET_MSG_TYPE_SUPPORT(sensor_msgs, msg, LaserScan),
         "/lidar/scan"));
@@ -687,6 +749,7 @@ int main(int argc, char **argv)
     CHECK(rclc_subscription_init_default(
         &goal_sub, &node, ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Point), "/game/goal"));
 
+    /* Prepare the memory for all messages. */
     if (!sensor_msgs__msg__LaserScan__init(&scan_msg) || !nav_msgs__msg__Odometry__init(&odom_msg) ||
         !tf2_msgs__msg__TFMessage__init(&tf_msg) || !nav_msgs__msg__OccupancyGrid__init(&map_msg) ||
         !nav_msgs__msg__Path__init(&path_msg) ||
@@ -695,6 +758,7 @@ int main(int argc, char **argv)
         !geometry_msgs__msg__Point__init(&goal_msg) || (follow && !make_memory()))
         return 1;
 
+    /* Register the callbacks with the executor. */
     CHECK(rclc_executor_init(&executor, &support.context, 6, &allocator));
     CHECK(rclc_executor_add_subscription(&executor, &tf_sub, &tf_msg, on_tf, ON_NEW_DATA));
     CHECK(rclc_executor_add_subscription(&executor, &odom_sub, &odom_msg, on_odom, ON_NEW_DATA));
@@ -705,11 +769,13 @@ int main(int argc, char **argv)
     printf(follow ? "Chasing the points of the game.\n"
                   : "Waiting for the SLAM map (needs slam:=true).\n");
 
+    /* Main loop: handle messages until asked to stop. */
     while (!stop_requested && rcl_context_is_valid(&support.context))
         rclc_executor_spin_some(&executor, RCL_MS_TO_NS(100));
 
     send_velocity(0.0f, 0.0f); /* the drive keeps the last command, so stop it */
 
+    /* Release the ROS objects, the messages and the search arrays. */
     CHECK(rclc_executor_fini(&executor));
     CHECK(rcl_subscription_fini(&scan_sub, &node));
     CHECK(rcl_subscription_fini(&odom_sub, &node));

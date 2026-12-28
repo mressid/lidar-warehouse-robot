@@ -12,6 +12,7 @@
 
 #define YIELD_DISTANCE 1.4 /* m */
 
+/* One moving obstacle: its patrol line, its direction and its ROS connections. */
 typedef struct {
     const char *name;
     double start_x, start_y; /* must match tools/generate_world.py */
@@ -31,26 +32,31 @@ static mover_t movers[] = {
 };
 #define MOVER_COUNT (sizeof(movers) / sizeof(movers[0]))
 
+/* Latest robot position, and the stop flag set by Ctrl+C. */
 static double robot_x = 0.0, robot_y = 0.0;
 static volatile sig_atomic_t stop_requested = 0;
 
+/* Ctrl+C or a kill request: ask the main loop to finish. */
 static void on_signal(int signum)
 {
     (void)signum;
     stop_requested = 1;
 }
 
+/* Send one velocity command to a mover. */
 static void publish(mover_t *m, const geometry_msgs__msg__Twist *cmd)
 {
     if (rcl_publish(&m->cmd_pub, cmd, NULL) != RCL_RET_OK)
         rcl_reset_error();
 }
 
+/* Limit a value to -limit..+limit. */
 static double clamp(double value, double limit)
 {
     return fmax(-limit, fmin(limit, value));
 }
 
+/* Remember where the robot is, so that movers can wait for it. */
 static void on_robot_odom(const void *msgin)
 {
     const nav_msgs__msg__Odometry *odom = msgin;
@@ -58,13 +64,17 @@ static void on_robot_odom(const void *msgin)
     robot_y = odom->pose.pose.position.y;
 }
 
+/* Called each time a mover reports its position: decide its next velocity. */
 static void on_mover_odom(const void *msgin, void *context)
 {
+    /* Position and heading of the mover. */
     const nav_msgs__msg__Odometry *odom = msgin;
     mover_t *m = context;
     double x = odom->pose.pose.position.x;
     double y = odom->pose.pose.position.y;
     double yaw = 2.0 * atan2(odom->pose.pose.orientation.z, odom->pose.pose.orientation.w);
+
+    /* How far it has gone along its patrol; turn back at either end. */
     double sign = m->length > 0 ? 1.0 : -1.0;
     double along = (x - m->start_x) * sign;
 
@@ -88,6 +98,7 @@ static void on_mover_odom(const void *msgin, void *context)
     publish(m, &cmd);
 }
 
+/* Stop main() with a message if an rcl call fails. */
 #define CHECK(call)                                                          \
     do {                                                                     \
         if ((call) != RCL_RET_OK) {                                          \
@@ -99,6 +110,7 @@ static void on_mover_odom(const void *msgin, void *context)
 
 int main(int argc, char **argv)
 {
+    /* ROS handles, all empty until initialised below. */
     rcl_allocator_t allocator = rcl_get_default_allocator();
     rclc_support_t support;
     rcl_node_t node = rcl_get_zero_initialized_node();
@@ -107,13 +119,16 @@ int main(int argc, char **argv)
     nav_msgs__msg__Odometry robot_odom;
     char topic[64];
 
+    /* Catch Ctrl+C so the movers can be stopped before exiting. */
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
 
+    /* Start ROS. The executor needs one slot per mover, plus one for the robot. */
     CHECK(rclc_support_init(&support, argc, (const char *const *)argv, &allocator));
     CHECK(rclc_node_init_default(&node, "traffic", "", &support));
     CHECK(rclc_executor_init(&executor, &support.context, MOVER_COUNT + 1, &allocator));
 
+    /* Follow the robot's exact position. */
     if (!nav_msgs__msg__Odometry__init(&robot_odom))
         return 1;
     CHECK(rclc_subscription_init_default(
@@ -122,6 +137,7 @@ int main(int argc, char **argv)
     CHECK(rclc_executor_add_subscription(&executor, &robot_sub, &robot_odom, on_robot_odom,
                                          ON_NEW_DATA));
 
+    /* For each mover: a publisher for its speed and a subscription to its position. */
     for (size_t i = 0; i < MOVER_COUNT; i++) {
         mover_t *m = &movers[i];
         m->cmd_pub = rcl_get_zero_initialized_publisher();
@@ -138,13 +154,16 @@ int main(int argc, char **argv)
             &executor, &m->odom_sub, &m->odom, on_mover_odom, m, ON_NEW_DATA));
     }
 
+    /* Main loop: handle messages until asked to stop. */
     while (!stop_requested && rcl_context_is_valid(&support.context))
         rclc_executor_spin_some(&executor, RCL_MS_TO_NS(100));
 
+    /* A mover keeps its last command, so send zero speed before leaving. */
     geometry_msgs__msg__Twist stop = {0};
     for (size_t i = 0; i < MOVER_COUNT; i++)
         publish(&movers[i], &stop);
 
+    /* Release everything. */
     CHECK(rclc_executor_fini(&executor));
     CHECK(rcl_subscription_fini(&robot_sub, &node));
     nav_msgs__msg__Odometry__fini(&robot_odom);
