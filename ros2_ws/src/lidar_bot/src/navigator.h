@@ -338,7 +338,8 @@ static float nav_air(vec_t at, float yaw)
 
 /* Choose the motion that best leads to `carrot` (robot frame) without touching anything.
  * Without a carrot (NULL), choose the motion that gets furthest away into open space.
- * `current` is how the robot moves now. Call nav_keep_near() first. Standing still is the answer if nothing is safe. */
+ * `current` is how the robot moves now. Standing still is the answer if nothing is safe.
+ * Call nav_keep_near() first. */
 static motion_t nav_choose(const vec_t *carrot, motion_t current, float max_speed, float max_turn)
 {
     /* Already too close to something? Then only accept motions that do not make it worse. */

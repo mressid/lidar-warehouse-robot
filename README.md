@@ -6,7 +6,7 @@ a moving cart. It can also map the warehouse with SLAM, explore it alone, and pl
 game among moving walls and people. The robot logic is written in C with `rclc`; the mapping uses
 `slam_toolbox`.
 
-**[How to run it](#how-to-run-it)** - [SLAM](#map-the-warehouse-slam) - [Exploration](#explore-the-whole-warehouse) - [Game](#the-game) - [How it works](#how-it-works) - [Code snippets](#code-snippets)
+**[How to run it](#how-to-run-it)** - [SLAM](#map-the-warehouse-slam) - [Exploration](#explore-the-whole-warehouse) - [Game](#the-game) - [How it works](#how-it-works) - [Path planning](#how-the-robot-chooses-its-path) - [Code snippets](#code-snippets)
 
 ![Follow camera beside the live LiDAR view](docs/drive.gif)
 
@@ -231,6 +231,36 @@ own grid, redrawn by every scan, so a wall that has moved away is forgotten at o
 `game` is the referee: it places the points, moves the walls and people, counts hits with the
 simulator's exact positions and keeps the score.
 
+## How the robot chooses its path
+
+This is what `object_seeker` does in `seek` mode. The code is in
+[navigator.h](ros2_ws/src/lidar_bot/src/navigator.h) and is explained [below](#finding-the-route-a).
+
+**1. Draw a grid.** The floor is divided into 10 cm squares. Every scan marks them free or blocked, so
+a worker who has walked away is erased as soon as the LiDAR sees that place again.
+
+**2. Find the route with A\*.** Starting from the robot, it looks at square after square until it is
+0.8 m from the object, always continuing with the most promising one: the lowest *cost so far +
+straight line left*. Near an obstacle a step costs up to 4 times more, and squares less than 0.35 m
+from one are forbidden. So it prefers a slightly longer way in the open to squeezing past a rack.
+
+<img src="docs/astar.png" width="640" alt="A* route from an aisle to a drum, around the racks and the moving workers">
+
+**3. Follow it with DWA.** The robot aims at a point about 1 m ahead on the route. Ten times per second
+it imagines 136 motions (8 speeds × 17 turn rates) over the next 1.5 s, drops those where its outline
+would come too close to something, and takes the best of the rest.
+
+<img src="docs/dwa.png" width="520" alt="The 136 imagined motions: 43 rejected near a barrel, the chosen one in orange">
+
+The route is kept until something blocks it, the robot leaves it or the target moves; otherwise the
+robot would hesitate between two similar ways. If it stays in one place too long, it moves to open
+space and plans again.
+
+*Both pictures are drawn from the data of the real code, run in a simplified simulator.*
+
+`explorer` (exploration and game) uses a simpler method: the route with the fewest squares, then the
+free heading closest to it.
+
 ## Code snippets
 
 ### What counts as an object
@@ -271,34 +301,69 @@ simulator's exact positions and keeps the score.
 
 ### Finding the route (A*)
 
-[`src/navigator.h`](ros2_ws/src/lidar_bot/src/navigator.h)
+[`src/navigator.h`](ros2_ws/src/lidar_bot/src/navigator.h), `nav_search()`: this runs for each of the
+eight neighbours (`next`) of the square being looked at (`c`).
 
 ```c
-                /* a step costs its length, and up to four times more close to obstacles */
-                float tight = (NAV_COMFORT - nav_room[next]) / (NAV_COMFORT - NAV_BLOCKED);
-                float cost = nav_cost[c] + NAV_CELL * (dx && dy ? 1.4142f : 1.0f) * (1 + 3 * tight);
-                if (cost >= nav_cost[next])
-                    continue;
-                nav_cost[next] = cost;
-                nav_from[next] = c;
+if (nav_room[next] < NAV_BLOCKED && dist(nav_centre(next), robot) > NAV_ESCAPE)
+    continue;
 
-                /* A*: look first where the way so far plus the straight line left is shortest */
-                nav_push(cost + (goal ? fmaxf(dist(nav_centre(next), *goal) - reach, 0) : 0), next);
+/* a step costs its length, and up to four times more close to obstacles */
+float tight = (NAV_COMFORT - nav_room[next]) / (NAV_COMFORT - NAV_BLOCKED);
+float cost = nav_cost[c] + NAV_CELL * (dx && dy ? 1.4142f : 1.0f) * (1 + 3 * tight);
+if (cost >= nav_cost[next])
+    continue;
+nav_cost[next] = cost;
+nav_from[next] = c;
+
+/* A*: look first where the way so far plus the straight line left is shortest */
+nav_push(cost + (goal ? fmaxf(dist(nav_centre(next), *goal) - reach, 0) : 0), next);
 ```
+
+- `nav_room[next]` is the distance from that square to the nearest obstacle. Under 0.35 m
+  (`NAV_BLOCKED`) the square is skipped, except within 0.5 m of the robot, so that it can leave a
+  tight spot.
+- `tight` goes from 0 (0.70 m of room or more) to 1 (0.35 m), so a step costs 1 to 4 times its length.
+- `nav_cost` is the cheapest way found so far. `nav_from` remembers where it came from;
+  `nav_take_path()` follows it backwards from the object to get the route.
+- `nav_push()` puts the square in a waiting list sorted by *cost so far + straight line left*. The
+  second part is what makes it A*: squares toward the object are looked at first.
 
 ### Choosing the motion (DWA)
 
-[`src/navigator.h`](ros2_ws/src/lidar_bot/src/navigator.h)
+[`src/navigator.h`](ros2_ws/src/lidar_bot/src/navigator.h), `nav_choose()`: this runs for each of the
+136 motions (`want`), ten times per second.
 
 ```c
-            /* Lower is better: ends near the carrot and facing it, with some air around, not
-             * in reverse, and not changing its mind all the time. */
-            float left = dist(at, *carrot);
-            float facing = fabsf(wrap(atan2f(carrot->y - at.y, carrot->x - at.x) - yaw));
-            facing *= fminf(left / 0.4f, 1.0f); /* on top of the carrot, "facing it" means nothing */
-            float cost = left + 0.4f * facing +
-                         0.6f * fmaxf(NAV_AIR - air, 0.0f) / NAV_AIR + (i < 0 ? 0.15f : 0.0f) +
-                         0.06f * fabsf(want.turn - current.turn);
+/* Imagine it: speed up or slow down to it, and see where that leads. */
+vec_t at = {0, 0};
+float yaw = 0.0f, air = 9.0f, v = current.speed, w = current.turn;
+for (float t = 0.0f; t < NAV_HORIZON && air >= limit; t += NAV_STEP) {
+    v += clampf(want.speed - v, -NAV_ACCEL * NAV_STEP, NAV_ACCEL * NAV_STEP);
+    w += clampf(want.turn - w, -NAV_SPIN_ACCEL * NAV_STEP, NAV_SPIN_ACCEL * NAV_STEP);
+    yaw += w * NAV_STEP;
+    at.x += v * cosf(yaw) * NAV_STEP;
+    at.y += v * sinf(yaw) * NAV_STEP;
+    air = fminf(air, nav_air(at, yaw));
+}
+if (air < limit)
+    continue;
+
+```
+
+It simulates the next 1.5 s in steps of 0.15 s, with the real acceleration limits. `nav_air()` gives
+the distance between the robot's outline and the nearest LiDAR point; under 6 cm (`limit`) the motion
+is dropped. The others get a cost, and the lowest wins:
+
+```c
+/* Lower is better: ends near the carrot and facing it, with some air around, not
+ * in reverse, and not changing its mind all the time. */
+float left = dist(at, *carrot);
+float facing = fabsf(wrap(atan2f(carrot->y - at.y, carrot->x - at.x) - yaw));
+facing *= fminf(left / 0.4f, 1.0f); /* on top of the carrot, "facing it" means nothing */
+float cost = left + 0.4f * facing +
+             0.6f * fmaxf(NAV_AIR - air, 0.0f) / NAV_AIR + (i < 0 ? 0.15f : 0.0f) +
+             0.06f * fabsf(want.turn - current.turn);
 ```
 
 ### Finding where to explore
