@@ -10,7 +10,8 @@
 #include <rclc/rclc.h>
 #include <sensor_msgs/msg/laser_scan.h>
 
-#define FORWARD_SPEED 0.4f /* m/s */
+#include "speed.h"
+
 #define TURN_SPEED 0.8f    /* rad/s */
 #define HALF_WIDTH 0.35f   /* half width of the path that must be free, m */
 #define STOP_DISTANCE 0.8f /* start turning when the path is shorter than this, m */
@@ -73,7 +74,7 @@ static void on_scan(const void *msgin)
         turn_direction = 0;
 
     if (turn_direction == 0)
-        send_velocity(FORWARD_SPEED, 0.0f);
+        send_velocity(max_speed, 0.0f);
     else
         send_velocity(0.0f, (float)turn_direction * TURN_SPEED);
 }
@@ -93,9 +94,11 @@ int main(int argc, char **argv)
     rclc_support_t support;
     rcl_node_t node = rcl_get_zero_initialized_node();
     rcl_subscription_t scan_sub = rcl_get_zero_initialized_subscription();
+    rcl_subscription_t speed_sub = rcl_get_zero_initialized_subscription();
     rclc_executor_t executor = rclc_executor_get_zero_initialized_executor();
     sensor_msgs__msg__LaserScan scan_msg;
 
+    setvbuf(stdout, NULL, _IOLBF, 0); /* show messages at once under ros2 launch */
     cmd_pub = rcl_get_zero_initialized_publisher();
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
@@ -109,8 +112,9 @@ int main(int argc, char **argv)
         "/lidar/scan"));
     if (!sensor_msgs__msg__LaserScan__init(&scan_msg))
         return 1;
-    CHECK(rclc_executor_init(&executor, &support.context, 1, &allocator));
+    CHECK(rclc_executor_init(&executor, &support.context, 2, &allocator));
     CHECK(rclc_executor_add_subscription(&executor, &scan_sub, &scan_msg, on_scan, ON_NEW_DATA));
+    CHECK(speed_subscribe(&speed_sub, &node, &executor));
 
     while (!stop_requested && rcl_context_is_valid(&support.context))
         rclc_executor_spin_some(&executor, RCL_MS_TO_NS(100));
@@ -119,6 +123,7 @@ int main(int argc, char **argv)
 
     CHECK(rclc_executor_fini(&executor));
     CHECK(rcl_subscription_fini(&scan_sub, &node));
+    CHECK(rcl_subscription_fini(&speed_sub, &node));
     CHECK(rcl_publisher_fini(&cmd_pub, &node));
     CHECK(rcl_node_fini(&node));
     CHECK(rclc_support_fini(&support));

@@ -20,6 +20,8 @@
 #include <rclc/rclc.h>
 #include <sensor_msgs/msg/laser_scan.h>
 
+#include "speed.h"
+
 #define PI 3.14159265f
 
 /* what counts as an object */
@@ -35,7 +37,6 @@
 #define JUDGE_DISTANCE 1.6f  /* m */
 
 /* driving */
-#define MAX_SPEED 0.4f       /* m/s */
 #define MAX_TURN 0.9f        /* rad/s */
 #define HALF_WIDTH 0.32f     /* half width of the path that must be free, m */
 #define TIGHT_HALF_WIDTH 0.27f
@@ -293,7 +294,7 @@ static void steer(float goal, float need, double now)
     float turn = clampf(1.8f * heading, -MAX_TURN, MAX_TURN);
     float speed = 0.0f;
     if (fabsf(heading) < 0.5f) {
-        speed = clampf(0.7f * (free_distance(0.0f, TIGHT_HALF_WIDTH) - 0.3f), 0.0f, MAX_SPEED);
+        speed = clampf(0.7f * (free_distance(0.0f, TIGHT_HALF_WIDTH) - 0.3f), 0.0f, max_speed);
         speed *= 1.0f - fabsf(heading);
     }
     send_velocity(speed, turn);
@@ -485,6 +486,7 @@ int main(int argc, char **argv)
     rcl_node_t node = rcl_get_zero_initialized_node();
     rcl_subscription_t scan_sub = rcl_get_zero_initialized_subscription();
     rcl_subscription_t odom_sub = rcl_get_zero_initialized_subscription();
+    rcl_subscription_t speed_sub = rcl_get_zero_initialized_subscription();
     rclc_executor_t executor = rclc_executor_get_zero_initialized_executor();
     sensor_msgs__msg__LaserScan scan_msg;
     nav_msgs__msg__Odometry odom_msg;
@@ -505,9 +507,10 @@ int main(int argc, char **argv)
         &odom_sub, &node, ROSIDL_GET_MSG_TYPE_SUPPORT(nav_msgs, msg, Odometry), "/odom"));
     if (!sensor_msgs__msg__LaserScan__init(&scan_msg) || !nav_msgs__msg__Odometry__init(&odom_msg))
         return 1;
-    CHECK(rclc_executor_init(&executor, &support.context, 2, &allocator));
+    CHECK(rclc_executor_init(&executor, &support.context, 3, &allocator));
     CHECK(rclc_executor_add_subscription(&executor, &odom_sub, &odom_msg, on_odom, ON_NEW_DATA));
     CHECK(rclc_executor_add_subscription(&executor, &scan_sub, &scan_msg, on_scan, ON_NEW_DATA));
+    CHECK(speed_subscribe(&speed_sub, &node, &executor));
 
     while (!stop_requested && rcl_context_is_valid(&support.context))
         rclc_executor_spin_some(&executor, RCL_MS_TO_NS(100));
@@ -517,6 +520,7 @@ int main(int argc, char **argv)
     CHECK(rclc_executor_fini(&executor));
     CHECK(rcl_subscription_fini(&scan_sub, &node));
     CHECK(rcl_subscription_fini(&odom_sub, &node));
+    CHECK(rcl_subscription_fini(&speed_sub, &node));
     CHECK(rcl_publisher_fini(&cmd_pub, &node));
     CHECK(rcl_node_fini(&node));
     CHECK(rclc_support_fini(&support));

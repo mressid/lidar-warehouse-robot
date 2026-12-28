@@ -30,6 +30,8 @@
 #include <sensor_msgs/msg/laser_scan.h>
 #include <tf2_msgs/msg/tf_message.h>
 
+#include "speed.h"
+
 #define PI 3.14159265f
 
 #define ROBOT_RADIUS 0.35f   /* paths keep this far from mapped obstacles, m */
@@ -39,7 +41,6 @@
 #define GIVE_UP_TIME 15.0    /* without getting closer, s */
 #define OCCUPIED 50          /* map value from which a cell is an obstacle */
 
-#define MAX_SPEED 0.4f         /* m/s */
 #define MAX_TURN 0.9f          /* rad/s */
 #define HALF_WIDTH 0.32f       /* half width of the path that must be free, m */
 #define TIGHT_HALF_WIDTH 0.27f /* used when nothing wider is free, m */
@@ -395,7 +396,7 @@ static void steer(float bearing, float need, double now)
 
     float speed = 0.0f;
     if (fabsf(heading) < 0.5f) {
-        speed = clampf(0.7f * (free_distance(0.0f, TIGHT_HALF_WIDTH) - 0.3f), 0.0f, MAX_SPEED);
+        speed = clampf(0.7f * (free_distance(0.0f, TIGHT_HALF_WIDTH) - 0.3f), 0.0f, max_speed);
         speed *= 1.0f - fabsf(heading);
     }
     send_velocity(speed, clampf(1.8f * heading, -MAX_TURN, MAX_TURN));
@@ -521,7 +522,7 @@ static bool dodge(void)
         return true;
     }
     if (near.x <= 0.0f && free_distance(0.0f, TIGHT_HALF_WIDTH) > 0.6f) {
-        send_velocity(MAX_SPEED, 0.0f);
+        send_velocity(max_speed, 0.0f);
         return true;
     }
     return false;
@@ -645,6 +646,7 @@ int main(int argc, char **argv)
     rcl_subscription_t tf_sub = rcl_get_zero_initialized_subscription();
     rcl_subscription_t map_sub = rcl_get_zero_initialized_subscription();
     rcl_subscription_t goal_sub = rcl_get_zero_initialized_subscription();
+    rcl_subscription_t speed_sub = rcl_get_zero_initialized_subscription();
     geometry_msgs__msg__Point goal_msg;
     rclc_executor_t executor = rclc_executor_get_zero_initialized_executor();
     sensor_msgs__msg__LaserScan scan_msg;
@@ -693,12 +695,13 @@ int main(int argc, char **argv)
         !geometry_msgs__msg__Point__init(&goal_msg) || (follow && !make_memory()))
         return 1;
 
-    CHECK(rclc_executor_init(&executor, &support.context, 5, &allocator));
+    CHECK(rclc_executor_init(&executor, &support.context, 6, &allocator));
     CHECK(rclc_executor_add_subscription(&executor, &tf_sub, &tf_msg, on_tf, ON_NEW_DATA));
     CHECK(rclc_executor_add_subscription(&executor, &odom_sub, &odom_msg, on_odom, ON_NEW_DATA));
     CHECK(rclc_executor_add_subscription(&executor, &map_sub, &map_msg, on_map, ON_NEW_DATA));
     CHECK(rclc_executor_add_subscription(&executor, &scan_sub, &scan_msg, on_scan, ON_NEW_DATA));
     CHECK(rclc_executor_add_subscription(&executor, &goal_sub, &goal_msg, on_goal, ON_NEW_DATA));
+    CHECK(speed_subscribe(&speed_sub, &node, &executor));
     printf(follow ? "Chasing the points of the game.\n"
                   : "Waiting for the SLAM map (needs slam:=true).\n");
 
@@ -713,6 +716,7 @@ int main(int argc, char **argv)
     CHECK(rcl_subscription_fini(&tf_sub, &node));
     CHECK(rcl_subscription_fini(&map_sub, &node));
     CHECK(rcl_subscription_fini(&goal_sub, &node));
+    CHECK(rcl_subscription_fini(&speed_sub, &node));
     CHECK(rcl_publisher_fini(&cmd_pub, &node));
     CHECK(rcl_publisher_fini(&path_pub, &node));
     CHECK(rcl_node_fini(&node));
