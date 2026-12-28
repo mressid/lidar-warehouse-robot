@@ -50,9 +50,11 @@ def generate_launch_description():
                               description='Move the workers and the cart'),
         DeclareLaunchArgument('slam', default_value=PythonExpression(
                                   ["'true' if '", LaunchConfiguration('mode'),
-                                   "' in ('explore', 'game') else 'false'"]),
-                              description='Build a map with slam_toolbox and show it in RViz'),
-        DeclareLaunchArgument('rviz', default_value=LaunchConfiguration('slam'),
+                                   "' in ('seek', 'explore', 'game') else 'false'"]),
+                              description='Build a map with slam_toolbox and correct the position'),
+        DeclareLaunchArgument('rviz', default_value=PythonExpression(
+                                  ["'true' if '", LaunchConfiguration('slam'), "' == 'true' and '",
+                                   LaunchConfiguration('mode'), "' != 'seek' else 'false'"]),
                               description='Open RViz with the map view'),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH',
                                   PathJoinSubstitution([share, 'models'])),
