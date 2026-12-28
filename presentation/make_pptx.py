@@ -8,6 +8,7 @@ import io
 import json
 import math
 import pathlib
+import re
 import uuid
 
 from lxml import etree
@@ -444,25 +445,6 @@ def scan_base(scan, k, to):
     return im
 
 
-def heading_data():
-    scan = DATA['nav']
-    pts = [p for p in scan_points(scan) if p]
-
-    def free(h):
-        m = 8.0
-        for x, y, _ in pts:
-            u, v = math.cos(h) * x + math.sin(h) * y, -math.sin(h) * x + math.cos(h) * y
-            if 0 < u < m and abs(v) < .32:
-                m = u
-        return m
-
-    need = max(.35, min(1.0, scan['dist'] - .3))
-    heads = [(math.radians(d), free(math.radians(d))) for d in range(-180, 180, 5)]
-    wrap = lambda a: math.atan2(math.sin(a), math.cos(a))
-    best = min((h for h, f in heads if f >= need), key=lambda h: abs(wrap(h - scan['goal'])) + .3 * abs(h))
-    return heads, need, best, free
-
-
 # ================================================================== the deck
 prs = Presentation()
 prs.slide_width, prs.slide_height = E(1280), E(720)
@@ -792,7 +774,7 @@ s.header('Algorithmes', 'À chaque balayage, quatre étapes')
 for i, (x, w, head, body) in enumerate((
         (72, 262, 'Détecter', 'Regrouper les points voisins et garder les petits groupes isolés.'),
         (363, 262, 'Suivre', 'Mémoriser chaque objet et écarter ceux qui bougent.'),
-        (654, 262, 'Naviguer', 'Choisir le cap libre le plus proche de la direction du but.'),
+        (654, 262, 'Naviguer', 'Trouver une route (A*), puis un mouvement sûr (DWA).'),
         (945, 263, 'Explorer', 'Sans objet en vue, aller vers les zones peu visitées.'))):
     s.click(card(s, x, 205, w, 230, head, body, badge=i + 1, title_size=27, body_size=17))
 g = s.group()
@@ -877,52 +859,29 @@ for y, head, body, color, tcolor in ((170, 'Vitesse apparente', 'Mesurée sur 1,
                                      (462, 'Le piège', 'Les ouvriers s’arrêtent devant le robot. On décide donc à plus de 1,6 m.', YELLOW, YELLOW)):
     s.click((card(s, 720, y, 488, 128, head, body, border=color, title_color=tcolor), 'right'))
 
-# -------- choosing the heading, on a real scan
-s = new('zoom', 4)
-s.header('Algorithmes · 3', 'Choisir le bon cap')
-scan, K = DATA['nav'], 230
-to = scan_view(K, 560, 720)
-s.on_entry(picture(s.shapes, png(scan_base(scan, K, to)), 72, 142, 582, 520, alt='Balayage LiDAR réel'), 'zoom', 0.2)
-heads, need, best, free = heading_data()
-fan = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-d = ImageDraw.Draw(fan)
-for h, f in heads:
-    r = min(f, 1.8)
-    d.line([to(0, 0), to(r * math.cos(h), r * math.sin(h))], fill=rgb('22D3A5') + (190,) if f >= need else rgb('FF6B6B') + (120,), width=4)
-fan_pic = picture(s.shapes, png(fan), 72, 142, 582, 520, rounded=0, alt='Distances libres pour chaque cap')
+# -------- the route and the motion, drawn from the planner's own data
+def picture_slide(transition, number, title, name, x, w, caption, cards):
+    s = new(transition, 4)
+    s.header(f'Algorithmes · {number}', title)
+    with Image.open(MEDIA / name) as im:
+        h = w * im.height / im.width
+    s.on_entry(picture(s.shapes, MEDIA / name, x, 146, w, h, alt=caption), 'zoom', 0.2)
+    s.on_entry(text(s.shapes, x, 642, w, 22, caption, 16, color=MUTED, align='c'), 'fade', 0.6)
+    for i, (head, body) in enumerate(cards):
+        s.click(card(s, 724, 146 + 122 * i, 484, 110, head, body))
 
 
-def ray(h, length):
-    return (*on_slide(*to(0, 0)), *on_slide(*to(length * math.cos(h), length * math.sin(h))))
-
-
-blocked = s.group()
-line(blocked.shapes, *ray(scan['goal'], min(scan['dist'], 2.8)), YELLOW, width=4, dash=True)
-f = free(scan['goal'])
-u, v = on_slide(*to(f * math.cos(scan['goal']), f * math.sin(scan['goal'])))
-line(blocked.shapes, u - 10, v - 10, u + 10, v + 10, RED, width=5)
-line(blocked.shapes, u - 10, v + 10, u + 10, v - 10, RED, width=5)
-chosen = s.group()
-line(chosen.shapes, *ray(best, 2.2), ORANGE, width=7, tail=True)
-u, v = on_slide(*to(2.3 * math.cos(best), 2.3 * math.sin(best)))
-text(chosen.shapes, u + 14, v - 6, 140, 26, 'cap choisi', 20, color=ORANGE, bold=True)
-g = s.group()
-box(g.shapes, 690, 155, 518, 168)
-text(g.shapes, 712, 173, 474, 26, '1. Tester tous les 5°', 21, bold=True)
-text(g.shapes, 712, 209, 474, 54, 'Pour chaque cap, la distance libre dans un couloir de la largeur du robot.', 16.5, color=MUTED)
-text(g.shapes, 712, 276, 474, 30, 'd(h) = min { x′ : x′ > 0, |y′| < w }', 22)
-s.click((fan_pic, 'wheel'), (g, 'right'))
-s.click((blocked, 'fade'), (card(s, 690, 340, 518, 108, '2. La route directe est bouchée',
-                                 'La direction de l’objet n’offre pas assez de place.', border=YELLOW, title_color=YELLOW), 'right'))
-g = s.group()
-box(g.shapes, 690, 465, 518, 150, line=ORANGE, width=1.5)
-text(g.shapes, 712, 483, 474, 26, '3. Meilleur compromis', 21, bold=True, color=ORANGE)
-text(g.shapes, 712, 519, 474, 24, 'Parmi les caps libres, on minimise :', 16.5, color=MUTED)
-text(g.shapes, 712, 560, 474, 34, [[('J(h) = |h − h', {}), ('but', {'sub': True}), ('| + 0,3 |h − h', {}), ('préc', {'sub': True}), ('|', {})]], 22)
-s.click((chosen, 'wipeup'), (g, 'right'))
+picture_slide('zoom', 3, 'Trouver la route : A*', 'astar.png', 72, 610, 'Route de 11,6 m, calculée sur la grille du robot', [('1. Une grille', 'Cases de 10 cm, libres ou occupées, mises à jour à chaque balayage.'),
+    ('2. Avancer vers le but', 'On examine d’abord la case qui minimise f = g + h : coût payé + ligne droite restante.'),
+    ('3. Rester à distance', 'Un pas près d’un obstacle coûte jusqu’à 4 fois plus ; interdit à moins de 0,35 m.'),
+    ('4. Garder la route', 'Nouveau calcul seulement si elle est bloquée ou si l’objet bouge.')])
+picture_slide('push', 4, 'Choisir le mouvement : DWA', 'dwa.png', 132, 490, 'Une décision réelle du programme, près d’un fût', [('1. Viser', 'Un point de la route, environ 1 m devant le robot.'),
+    ('2. Imaginer', '136 mouvements possibles pendant 1,5 s, 10 fois par seconde.'),
+    ('3. Rejeter', 'Ceux où le contour réel, coins arrière compris, passerait trop près. Ici : 43.'),
+    ('4. Choisir', 'Le meilleur des autres. Bloqué ? Aller vers l’espace libre, puis recalculer.')])
 
 s = new('push', 4)
-s.header('Algorithmes · 4', 'Cartographier : le SLAM')
+s.header('Algorithmes · 5', 'Cartographier : le SLAM')
 s.on_entry(picture(s.shapes, MEDIA / 'carte_slam.png', 72, 160, 620, 432.5, alt='Carte de l’entrepôt construite par SLAM'), 'zoom', 0.2)
 s.on_entry(text(s.shapes, 72, 604, 620, 24, 'Blanc : libre · noir : obstacle · gris : inconnu', 17, color=MUTED, align='c'), 'fade', 0.6)
 for i, (head, body) in enumerate([('1. Recaler', 'Superposer chaque nouveau balayage à la carte déjà construite.'), ('2. Corriger', 'La différence avec l’odométrie donne la vraie position.'), ('3. Boucler', 'Un lieu déjà vu est reconnu : l’erreur accumulée est répartie.')]):
@@ -931,53 +890,87 @@ s.click(text(s.shapes, 724, 600, 484, 52, [[('SLAM Toolbox', {'bold': True, 'col
                                             (' publie la carte et la correction map → odom.', {})]], 18, color=MUTED))
 
 s = new('wipe', 4)
-s.header('Algorithmes · 5', 'Explorer seul : aller vers l’inconnu')
+s.header('Algorithmes · 6', 'Explorer seul : aller vers l’inconnu')
 s.on_entry(picture(s.shapes, MEDIA / 'frontiere.png', 72, 160, 620, 432.5, alt='Carte partielle, frontières et chemin prévu'), 'zoom', 0.2)
 s.on_entry(text(s.shapes, 72, 604, 620, 24, [[('Orange', {'bold': True, 'color': ORANGE}), (' : frontières · ', {}),
                                               ('bleu', {'bold': True, 'color': CYAN}), (' : chemin prévu', {})]], 17, color=MUTED, align='c'), 'fade', 0.6)
-for i, (head, body) in enumerate([('Frontière', 'Une zone libre qui touche une zone encore inconnue.'), ('Chemin', 'Un parcours en largeur de la carte trouve la plus proche.'), ('Évitement', 'Le LiDAR contourne ce qui se présente, comme pour la recherche.'), ('Fin', 'Plus aucune frontière accessible : la carte est complète.')]):
+for i, (head, body) in enumerate([('Frontière', 'Une zone libre qui touche une zone encore inconnue.'), ('Chemin', 'Un parcours en largeur de la carte trouve la plus proche.'), ('Évitement', 'Le cap libre le plus proche du chemin, d’après le LiDAR.'), ('Fin', 'Plus aucune frontière accessible : la carte est complète.')]):
     s.click(card(s, 724, 160 + 118 * i, 484, 104, head, body))
 
 # ---------------------------------------------------------------- chapter 5
 chapter(5, 'Réalisation\net démonstration', BLUE, ['Le code en C', 'Le robot en action', 'La trajectoire', 'Exploration et jeu'])
 
-CODE = [
-    [('static float', 'k'), (' free_distance(', ''), ('float', 'k'), (' heading, ', ''), ('float', 'k'), (' half_width)', '')],
-    [('{', '')],
-    [('    ', ''), ('float', 'k'), (' c = cosf(heading), s = sinf(heading), nearest = ', ''), ('8.0f', 'n'), (';', '')],
-    [('    ', ''), ('for', 'k'), (' (', ''), ('int', 'k'), (' i = ', ''), ('0', 'n'), ('; i < beams; i++) {', '')],
-    [('        ', ''), ('if', 'k'), (' (!valid[i])', '')],
-    [('            ', ''), ('continue', 'k'), (';', '')],
-    [('        ', ''), ('float', 'k'), (' x =  c * hit[i].x + s * hit[i].y;', '')],
-    [('        ', ''), ('float', 'k'), (' y = -s * hit[i].x + c * hit[i].y;', '')],
-    [('        ', ''), ('if', 'k'), (' (x > ', ''), ('0.0f', 'n'), (' && x < nearest && fabsf(y) < half_width)', '')],
-    [('            nearest = x;', '')],
-    [('    }', '')],
-    [('    ', ''), ('return', 'k'), (' nearest;', '')],
-    [('}', '')],
-]
-s = new('push', 5)
-s.header('Réalisation', 'Le cœur de l’évitement, en C')
-s.on_entry(box(s.shapes, 72, 160, 800, 470), 'left', 0.25)
-marks = []
-for lines_ in ((3, 4, 5, 6), (7, 8), (9, 10, 12)):
-    g = s.group()
-    for n in lines_:
-        box(g.shapes, 80, 182 + 32 * (n - 1), 784, 31, fill='1C3A5C', line=None, radius=4)
-    marks.append(g)
-tint = {'k': CYAN, 'n': YELLOW, '': INK}
-code = text(s.shapes, 100, 176, 760, 32 * len(CODE), [[(t, {'color': tint[c], 'bold': c == 'k'}) for t, c in row] for row in CODE],
-            17, font=MONO)
-for p in code.text_frame.paragraphs:
-    p.line_spacing = Pt(24)                  # exactly 32 px, to match the highlight bands
-s.on_entry(code, 'fade', 0.35)
-previous = None
-for mark, y, head, body in zip(marks, (200, 340, 480), ('Chaque mesure', 'Rotation', 'Couloir'),
-                               ('On parcourt les points valides du balayage.', 'Le point est exprimé dans l’axe du cap testé.',
-                                'On garde l’obstacle le plus proche devant.')):
-    c = card(s, 896, y, 312, 124, head, body)
-    s.click(*([(previous, 'hide')] if previous is not None else []), (mark, 'fade'), (c, 'right'))
-    previous = mark
+TOKEN = re.compile(r'(/\*.*?\*/)|\b(int|float|for|if|return|continue)\b|\b(\d+(?:\.\d+)?f?)\b')
+
+
+def coloured(row):
+    """One line of C as (text, style) runs."""
+    runs, end = [], 0
+    for m in TOKEN.finditer(row):
+        runs += [(row[end:m.start()], {'color': INK})] if m.start() > end else []
+        runs.append((m[0], {'color': MUTED if m[1] else CYAN if m[2] else YELLOW, 'bold': bool(m[2])}))
+        end = m.end()
+    return runs + ([(row[end:], {'color': INK})] if end < len(row) else [])
+
+
+def code_slide(title, source, cards):
+    """The code on the left; each click shows a card and highlights the lines it explains."""
+    rows = source.split('\n')
+    s = new('push', 5)
+    s.header('Réalisation · navigator.h, simplifié', title)
+    s.on_entry(box(s.shapes, 72, 160, 760, 440), 'left', 0.25)
+    marks = []
+    for _, _, lines_ in cards:
+        g = s.group()
+        for n in lines_:
+            box(g.shapes, 80, 176 + 31 * (n - 1), 744, 30, fill='1C3A5C', line=None, radius=4)
+        marks.append(g)
+    code = text(s.shapes, 96, 176, 730, 31 * len(rows), [coloured(row) for row in rows], 17, font=MONO)
+    for p in code.text_frame.paragraphs:
+        p.line_spacing = Pt(23.25)               # exactly 31 px, to match the highlight bands
+    s.on_entry(code, 'fade', 0.35)
+    previous = None
+    for i, (mark, (head, body, _)) in enumerate(zip(marks, cards)):
+        c = card(s, 856, 160 + 152 * i, 352, 136, head, body)
+        s.click(*([(previous, 'hide')] if previous is not None else []), (mark, 'fade'), (c, 'right'))
+        previous = mark
+
+
+code_slide('A* en C : examiner une case', """int c = nav_pop();            /* la plus prometteuse */
+if (dist(nav_centre(c), *goal) <= reach)
+    return c;                 /* arrivé */
+/* pour chaque case voisine `next` : */
+if (nav_room[next] < NAV_BLOCKED)
+    continue;                 /* trop près */
+float cost = nav_cost[c] + length * (1 + 3 * tight);
+if (cost < nav_cost[next]) {
+    nav_cost[next] = cost;
+    nav_from[next] = c;
+    nav_push(cost + dist(nav_centre(next), *goal),
+             next);
+}""", [
+    ('1. La meilleure case', 'Coût déjà payé + ligne droite restante : la recherche va vers l’objet.', (1, 2, 3)),
+    ('2. Le coût d’un pas', 'Interdit à moins de 0,35 m ; jusqu’à 4 fois plus cher près d’un obstacle.', (5, 6, 7)),
+    ('3. Le meilleur chemin', 'On retient d’où l’on vient, pour remonter la route à la fin.', (8, 9, 10, 11, 12)),
+])
+
+code_slide('DWA en C : tester un mouvement', """for (int i = -1; i <= 6; i++)          /* 8 vitesses */
+  for (int j = -8; j <= 8; j++) {      /* 17 rotations */
+    for (t = 0; t < NAV_HORIZON; t += NAV_STEP) {
+      yaw += w * NAV_STEP;
+      at.x += v * cosf(yaw) * NAV_STEP;
+      at.y += v * sinf(yaw) * NAV_STEP;
+      air = fminf(air, nav_air(at, yaw));
+    }
+    if (air < limit)
+      continue;                        /* toucherait */
+    if (cost < best_cost)              /* coût J */
+      best = want;
+  }""", [
+    ('1. Imaginer', '136 mouvements, simulés sur 1,5 s par pas de 0,15 s.', (1, 2, 3, 4, 5, 6)),
+    ('2. Rejeter', 'Le contour réel passerait à moins de 6 cm d’un point du LiDAR.', (7, 9, 10)),
+    ('3. Choisir', 'Le plus petit coût : proche du point visé, orienté vers lui, avec de l’air autour.', (11, 12)),
+])
 
 s = new('cover', 5)
 s.header('Démonstration', 'Le robot en action')
@@ -1025,6 +1018,7 @@ for i, (x, value, unit, label, color) in enumerate(((72, '148', ' m', 'parcourus
     text(g.shapes, x, 184, 266, 90, [[(value, {}), (unit, {'size': 30})]], 70, color=color, bold=True, align='c')
     text(g.shapes, x, 280, 266, 26, label, 17, color=MUTED, align='c')
     s.on_entry(g, 'zoom', 0.25 + 0.15 * i)
+s.on_entry(text(s.shapes, 72, 636, 1136, 22, 'Essai réalisé avec la première version de l’évitement, avant A* et DWA', 16, color=MUTED, align='c'), 'fade', 0.8)
 question = text(s.shapes, 72, 374, 700, 28, 'Que sont les 15 objets signalés ?', 21, bold=True)
 bar, x = s.group(), 72
 for weight, label, color in ((4, '4 poteaux', CYAN), (4, '4 piles', GREEN), (3, '3 fûts', YELLOW), (4, '4 bouts de rayonnage', ORANGE)):

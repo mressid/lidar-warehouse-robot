@@ -112,6 +112,7 @@ img.frame{border-radius:14px;border:1px solid var(--line);box-shadow:0 24px 60px
 
 /* ---------- code ---------- */
 pre{font-family:"JetBrains Mono","Cascadia Code","DejaVu Sans Mono",monospace;font-size:17px;line-height:30px;color:#cfe0ff}
+pre .c{color:var(--muted)}
 pre div{padding:0 16px;border-left:3px solid transparent;white-space:pre;transition:background .35s,opacity .35s}
 pre.focus div{opacity:.28}
 pre.focus div.hot{opacity:1;background:#4fd1ff18;border-left-color:var(--cyan)}
@@ -357,7 +358,7 @@ svg text{font-family:inherit}
   <div class="kicker a fade">Algorithmes</div><h2 class="a">À chaque balayage, quatre étapes</h2><div class="rule a grow" style="--d:.2s"></div>
   <div class="card" data-step="1" style="left:72px;top:205px;width:262px;height:230px"><span class="num">1</span><h3 style="margin-top:18px;font-size:26px">Détecter</h3><p>Regrouper les points voisins et garder les petits groupes isolés.</p></div>
   <div class="card" data-step="2" style="left:363px;top:205px;width:262px;height:230px"><span class="num">2</span><h3 style="margin-top:18px;font-size:26px">Suivre</h3><p>Mémoriser chaque objet et écarter ceux qui bougent.</p></div>
-  <div class="card" data-step="3" style="left:654px;top:205px;width:262px;height:230px"><span class="num">3</span><h3 style="margin-top:18px;font-size:26px">Naviguer</h3><p>Choisir le cap libre le plus proche de la direction du but.</p></div>
+  <div class="card" data-step="3" style="left:654px;top:205px;width:262px;height:230px"><span class="num">3</span><h3 style="margin-top:18px;font-size:26px">Naviguer</h3><p>Trouver une route (A*), puis un mouvement sûr (DWA).</p></div>
   <div class="card" data-step="4" style="left:945px;top:205px;width:263px;height:230px"><span class="num">4</span><h3 style="margin-top:18px;font-size:26px">Explorer</h3><p>Sans objet en vue, aller vers les zones peu visitées.</p></div>
   <div class="abs" data-step="5" style="left:72px;top:480px;width:1136px;height:140px">
     <svg width="1136" height="140" viewBox="0 0 1136 140" fill="none" font-size="19" font-weight="700">
@@ -401,18 +402,31 @@ svg text{font-family:inherit}
   <div class="card" data-step="3" style="left:720px;top:450px;width:488px;border-color:var(--yellow)"><h3 style="color:var(--yellow)">Le piège</h3><p>Les ouvriers s’arrêtent devant le robot. On décide donc à plus de <b>1,6 m</b>.</p></div>
 </section>
 
-<!-- 15 ====================================================== NAVIGATION -->
-<section class="slide" id="nav" data-tr="zoom" data-sec="4">
-  <div class="kicker a fade">Algorithmes · 3</div><h2 class="a">Choisir le bon cap</h2><div class="rule a grow" style="--d:.2s"></div>
-  <canvas class="abs a zoom" width="1120" height="1000" style="left:72px;top:142px;width:582px;height:520px;--d:.2s;border-radius:14px;background:#070c16;border:1px solid var(--line)"></canvas>
-  <div class="card" data-step="1" style="left:690px;top:155px;width:518px"><h3>1. Tester tous les 5°</h3><p>Pour chaque cap, la distance libre dans un couloir de la largeur du robot.</p><p style="font-size:21px;color:var(--ink);margin-top:8px">d(h) = min { x′ : x′ &gt; 0, |y′| &lt; w }</p></div>
-  <div class="card" data-step="2" style="left:690px;top:340px;width:518px;border-color:var(--yellow)"><h3 style="color:var(--yellow)">2. La route directe est bouchée</h3><p>La direction de l’objet n’offre pas assez de place.</p></div>
-  <div class="card" data-step="3" style="left:690px;top:465px;width:518px;border-color:var(--orange)"><h3 style="color:var(--orange)">3. Meilleur compromis</h3><p>Parmi les caps libres, on minimise :</p><p style="font-size:21px;color:var(--ink);margin-top:8px">J(h) = |h − h<sub>but</sub>| + 0,3 |h − h<sub>préc</sub>|</p></div>
+<!-- 15 ====================================================== ROUTE A* -->
+<section class="slide" data-tr="zoom" data-sec="4">
+  <div class="kicker a fade">Algorithmes · 3</div><h2 class="a">Trouver la route : A*</h2><div class="rule a grow" style="--d:.2s"></div>
+  <img class="frame abs a zoom" src="{{astar.png}}" style="left:72px;top:146px;width:610px;--d:.2s">
+  <div class="abs a fade" style="left:72px;top:638px;width:610px;text-align:center;font-size:15px;color:var(--muted);--d:.6s">Route de 11,6 m, calculée sur la grille du robot</div>
+  <div class="card" data-step="1" style="left:724px;top:146px;width:484px;height:110px;padding:16px 22px"><h3>1. Une grille</h3><p>Cases de 10 cm, libres ou occupées, mises à jour à chaque balayage.</p></div>
+  <div class="card" data-step="2" style="left:724px;top:268px;width:484px;height:110px;padding:16px 22px"><h3>2. Avancer vers le but</h3><p>On examine d’abord la case qui minimise f = g + h : coût payé + ligne droite restante.</p></div>
+  <div class="card" data-step="3" style="left:724px;top:390px;width:484px;height:110px;padding:16px 22px"><h3>3. Rester à distance</h3><p>Un pas près d’un obstacle coûte jusqu’à 4 fois plus ; interdit à moins de 0,35 m.</p></div>
+  <div class="card" data-step="4" style="left:724px;top:512px;width:484px;height:110px;padding:16px 22px"><h3>4. Garder la route</h3><p>Nouveau calcul seulement si elle est bloquée ou si l’objet bouge.</p></div>
+</section>
+
+<!-- ====================================================== MOUVEMENT DWA -->
+<section class="slide" data-tr="push" data-sec="4">
+  <div class="kicker a fade">Algorithmes · 4</div><h2 class="a">Choisir le mouvement : DWA</h2><div class="rule a grow" style="--d:.2s"></div>
+  <img class="frame abs a zoom" src="{{dwa.png}}" style="left:132px;top:146px;width:490px;--d:.2s">
+  <div class="abs a fade" style="left:132px;top:638px;width:490px;text-align:center;font-size:15px;color:var(--muted);--d:.6s">Une décision réelle du programme, près d’un fût</div>
+  <div class="card" data-step="1" style="left:724px;top:146px;width:484px;height:110px;padding:16px 22px"><h3>1. Viser</h3><p>Un point de la route, environ 1 m devant le robot.</p></div>
+  <div class="card" data-step="2" style="left:724px;top:268px;width:484px;height:110px;padding:16px 22px"><h3>2. Imaginer</h3><p>136 mouvements possibles pendant 1,5 s, 10 fois par seconde.</p></div>
+  <div class="card" data-step="3" style="left:724px;top:390px;width:484px;height:110px;padding:16px 22px"><h3>3. Rejeter</h3><p>Ceux où le contour réel, coins arrière compris, passerait trop près. Ici : 43.</p></div>
+  <div class="card" data-step="4" style="left:724px;top:512px;width:484px;height:110px;padding:16px 22px"><h3>4. Choisir</h3><p>Le meilleur des autres. Bloqué ? Aller vers l’espace libre, puis recalculer.</p></div>
 </section>
 
 <!-- ====================================================== SLAM -->
 <section class="slide" data-tr="push" data-sec="4">
-  <div class="kicker a fade">Algorithmes · 4</div><h2 class="a">Cartographier : le SLAM</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="kicker a fade">Algorithmes · 5</div><h2 class="a">Cartographier : le SLAM</h2><div class="rule a grow" style="--d:.2s"></div>
   <img class="frame abs a zoom" src="{{carte_slam.png}}" style="left:72px;top:160px;width:620px;--d:.2s">
   <div class="abs a fade" style="left:72px;top:606px;width:620px;text-align:center;font-size:16px;color:var(--muted);--d:.6s">Blanc : libre · noir : obstacle · gris : inconnu</div>
   <div class="card" data-step="1" style="left:724px;top:160px;width:484px;height:125px"><h3>1. Recaler</h3><p>Superposer chaque nouveau balayage à la carte déjà construite.</p></div>
@@ -423,12 +437,12 @@ svg text{font-family:inherit}
 
 <!-- ====================================================== FRONTIERES -->
 <section class="slide" data-tr="wipe" data-sec="4">
-  <div class="kicker a fade">Algorithmes · 5</div><h2 class="a">Explorer seul : aller vers l’inconnu</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="kicker a fade">Algorithmes · 6</div><h2 class="a">Explorer seul : aller vers l’inconnu</h2><div class="rule a grow" style="--d:.2s"></div>
   <img class="frame abs a zoom" src="{{frontiere.png}}" style="left:72px;top:160px;width:620px;--d:.2s">
   <div class="abs a fade" style="left:72px;top:606px;width:620px;text-align:center;font-size:16px;color:var(--muted);--d:.6s"><b style="color:var(--orange)">Orange</b> : frontières · <b style="color:var(--cyan)">bleu</b> : chemin prévu</div>
   <div class="card" data-step="1" style="left:724px;top:160px;width:484px;height:104px;padding:16px 22px"><h3>Frontière</h3><p>Une zone libre qui touche une zone encore inconnue.</p></div>
   <div class="card" data-step="2" style="left:724px;top:278px;width:484px;height:104px;padding:16px 22px"><h3>Chemin</h3><p>Un parcours en largeur de la carte trouve la plus proche.</p></div>
-  <div class="card" data-step="3" style="left:724px;top:396px;width:484px;height:104px;padding:16px 22px"><h3>Évitement</h3><p>Le LiDAR contourne ce qui se présente, comme pour la recherche.</p></div>
+  <div class="card" data-step="3" style="left:724px;top:396px;width:484px;height:104px;padding:16px 22px"><h3>Évitement</h3><p>Le cap libre le plus proche du chemin, d’après le LiDAR.</p></div>
   <div class="card" data-step="4" style="left:724px;top:514px;width:484px;height:104px;padding:16px 22px"><h3>Fin</h3><p>Plus aucune frontière accessible : la carte est complète.</p></div>
 </section>
 
@@ -445,11 +459,19 @@ svg text{font-family:inherit}
 
 <!-- 16 ====================================================== CODE -->
 <section class="slide" id="code" data-tr="push" data-sec="5">
-  <div class="kicker a fade">Réalisation</div><h2 class="a">Le cœur de l’évitement, en C</h2><div class="rule a grow" style="--d:.2s"></div>
-  <div class="card a left" style="left:72px;top:160px;width:800px;height:470px;padding:22px 6px;--d:.25s"><pre><div><span class="k">static float</span> free_distance(<span class="k">float</span> heading, <span class="k">float</span> half_width)</div><div>{</div><div>    <span class="k">float</span> c = cosf(heading), s = sinf(heading), nearest = <span class="n">8.0f</span>;</div><div>    <span class="k">for</span> (<span class="k">int</span> i = <span class="n">0</span>; i &lt; beams; i++) {</div><div>        <span class="k">if</span> (!valid[i])</div><div>            <span class="k">continue</span>;</div><div>        <span class="k">float</span> x =  c * hit[i].x + s * hit[i].y;</div><div>        <span class="k">float</span> y = -s * hit[i].x + c * hit[i].y;</div><div>        <span class="k">if</span> (x &gt; <span class="n">0.0f</span> &amp;&amp; x &lt; nearest &amp;&amp; fabsf(y) &lt; half_width)</div><div>            nearest = x;</div><div>    }</div><div>    <span class="k">return</span> nearest;</div><div>}</div></pre></div>
-  <div class="card" data-step="1" data-lines="3,4,5,6" style="left:896px;top:200px;width:312px"><h3>Chaque mesure</h3><p>On parcourt les points valides du balayage.</p></div>
-  <div class="card" data-step="2" data-lines="7,8" style="left:896px;top:340px;width:312px"><h3>Rotation</h3><p>Le point est exprimé dans l’axe du cap testé.</p></div>
-  <div class="card" data-step="3" data-lines="9,10,12" style="left:896px;top:480px;width:312px"><h3>Couloir</h3><p>On garde l’obstacle le plus proche devant.</p></div>
+  <div class="kicker a fade">Réalisation · navigator.h, simplifié</div><h2 class="a">A* en C : examiner une case</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="card a left" style="left:72px;top:160px;width:760px;height:440px;padding:22px 6px;--d:.25s"><pre><div><span class="k">int</span> c = nav_pop();            <span class="c">/* la plus prometteuse */</span></div><div><span class="k">if</span> (dist(nav_centre(c), *goal) &lt;= reach)</div><div>    <span class="k">return</span> c;                 <span class="c">/* arrivé */</span></div><div><span class="c">/* pour chaque case voisine `next` : */</span></div><div><span class="k">if</span> (nav_room[next] &lt; NAV_BLOCKED)</div><div>    <span class="k">continue</span>;                 <span class="c">/* trop près */</span></div><div><span class="k">float</span> cost = nav_cost[c] + length * (<span class="n">1</span> + <span class="n">3</span> * tight);</div><div><span class="k">if</span> (cost &lt; nav_cost[next]) {</div><div>    nav_cost[next] = cost;</div><div>    nav_from[next] = c;</div><div>    nav_push(cost + dist(nav_centre(next), *goal),</div><div>             next);</div><div>}</div></pre></div>
+  <div class="card" data-step="1" data-lines="1,2,3" style="left:856px;top:160px;width:352px;height:136px;padding:16px 20px"><h3>1. La meilleure case</h3><p>Coût déjà payé + ligne droite restante : la recherche va vers l’objet.</p></div>
+  <div class="card" data-step="2" data-lines="5,6,7" style="left:856px;top:312px;width:352px;height:136px;padding:16px 20px"><h3>2. Le coût d’un pas</h3><p>Interdit à moins de 0,35 m ; jusqu’à 4 fois plus cher près d’un obstacle.</p></div>
+  <div class="card" data-step="3" data-lines="8,9,10,11,12" style="left:856px;top:464px;width:352px;height:136px;padding:16px 20px"><h3>3. Le meilleur chemin</h3><p>On retient d’où l’on vient, pour remonter la route à la fin.</p></div>
+</section>
+
+<section class="slide" id="code2" data-tr="push" data-sec="5">
+  <div class="kicker a fade">Réalisation · navigator.h, simplifié</div><h2 class="a">DWA en C : tester un mouvement</h2><div class="rule a grow" style="--d:.2s"></div>
+  <div class="card a left" style="left:72px;top:160px;width:760px;height:440px;padding:22px 6px;--d:.25s"><pre><div><span class="k">for</span> (<span class="k">int</span> i = -<span class="n">1</span>; i &lt;= <span class="n">6</span>; i++)          <span class="c">/* 8 vitesses */</span></div><div>  <span class="k">for</span> (<span class="k">int</span> j = -<span class="n">8</span>; j &lt;= <span class="n">8</span>; j++) {      <span class="c">/* 17 rotations */</span></div><div>    <span class="k">for</span> (t = <span class="n">0</span>; t &lt; NAV_HORIZON; t += NAV_STEP) {</div><div>      yaw += w * NAV_STEP;</div><div>      at.x += v * cosf(yaw) * NAV_STEP;</div><div>      at.y += v * sinf(yaw) * NAV_STEP;</div><div>      air = fminf(air, nav_air(at, yaw));</div><div>    }</div><div>    <span class="k">if</span> (air &lt; limit)</div><div>      <span class="k">continue</span>;                        <span class="c">/* toucherait */</span></div><div>    <span class="k">if</span> (cost &lt; best_cost)              <span class="c">/* coût J */</span></div><div>      best = want;</div><div>  }</div></pre></div>
+  <div class="card" data-step="1" data-lines="1,2,3,4,5,6" style="left:856px;top:160px;width:352px;height:136px;padding:16px 20px"><h3>1. Imaginer</h3><p>136 mouvements, simulés sur 1,5 s par pas de 0,15 s.</p></div>
+  <div class="card" data-step="2" data-lines="7,9,10" style="left:856px;top:312px;width:352px;height:136px;padding:16px 20px"><h3>2. Rejeter</h3><p>Le contour réel passerait à moins de 6 cm d’un point du LiDAR.</p></div>
+  <div class="card" data-step="3" data-lines="11,12" style="left:856px;top:464px;width:352px;height:136px;padding:16px 20px"><h3>3. Choisir</h3><p>Le plus petit coût : proche du point visé, orienté vers lui, avec de l’air autour.</p></div>
 </section>
 
 <!-- 17 ====================================================== DEMO -->
@@ -504,6 +526,7 @@ svg text{font-family:inherit}
   <div class="card a" style="left:362px;top:170px;width:266px;text-align:center;--d:.4s"><div style="font-size:66px;font-weight:850;color:var(--green)"><span data-count="15">0</span></div><p>objets signalés</p></div>
   <div class="card a" style="left:652px;top:170px;width:266px;text-align:center;--d:.55s"><div style="font-size:66px;font-weight:850;color:var(--yellow)"><span data-count="0">0</span></div><p>contact</p></div>
   <div class="card a" style="left:942px;top:170px;width:266px;text-align:center;--d:.7s"><div style="font-size:66px;font-weight:850;color:var(--orange)"><span data-count="2.3" data-dec="1">0</span><small style="font-size:28px"> cm</small></div><p>marge minimale</p></div>
+  <div class="abs a fade" style="left:72px;width:1136px;top:636px;text-align:center;font-size:15px;color:var(--muted);--d:.8s">Essai réalisé avec la première version de l’évitement, avant A* et DWA</div>
   <div class="abs" data-step="1" style="left:72px;top:372px;font-size:20px;font-weight:700">Que sont les 15 objets signalés&nbsp;?</div>
   <div class="abs" data-step="1" style="left:72px;top:420px;width:1136px;height:58px;display:flex;border-radius:14px;overflow:hidden;font-weight:800;font-size:19px;color:#04121f">
     <div style="flex:4;background:#4fd1ff;display:flex;align-items:center;justify-content:center">4 poteaux</div>
@@ -688,27 +711,12 @@ function drawDetect(s, n) {
   loop(t => { base(g, to, k, pts, n === 0 ? Math.floor(t / 3.5) : pts.length); draw(); return n === 0 && t < 1400; });
 }
 
-function drawNav(s, n) {
-  const g = s.querySelector('canvas').getContext('2d'), k = 230, to = view(k, 560, 720);
-  const scan = DATA.nav, pts = points(scan);
-  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-  const free = h => { let m = 8; pts.forEach(p => { if (!p) return; const x = Math.cos(h) * p.x + Math.sin(h) * p.y, y = -Math.sin(h) * p.x + Math.cos(h) * p.y; if (x > 0 && x < m && Math.abs(y) < .32) m = x; }); return m; };
-  const need = Math.max(.35, Math.min(1, scan.dist - .3));
-  const heads = []; for (let d = -180; d < 180; d += 5) { const h = d * Math.PI / 180; heads.push({h, f: free(h)}); }
-  const cost = h => Math.abs(wrap(h - scan.goal)) + .3 * Math.abs(h);
-  const best = heads.filter(e => e.f >= need).reduce((a, b) => cost(b.h) < cost(a.h) ? b : a);
-  const line = (h, len, color, w) => { g.strokeStyle = color; g.lineWidth = w; g.beginPath(); g.moveTo(...to(0, 0)); g.lineTo(...to(len * Math.cos(h), len * Math.sin(h))); g.stroke(); };
-  const frame = count => {
-    base(g, to, k, pts, pts.length);
-    heads.slice(0, count).forEach(e => line(e.h, Math.min(e.f, 1.8), e.f >= need ? '#22d3a5aa' : '#ff6b6b66', 4));
-    if (n >= 2) { g.setLineDash([14, 10]); line(scan.goal, Math.min(scan.dist, 3), '#f6c344', 7); g.setLineDash([]);
-      const f = free(scan.goal), [u, v] = to(f * Math.cos(scan.goal), f * Math.sin(scan.goal));
-      g.strokeStyle = '#ff6b6b'; g.lineWidth = 9; g.beginPath(); g.moveTo(u - 18, v - 18); g.lineTo(u + 18, v + 18); g.moveTo(u + 18, v - 18); g.lineTo(u - 18, v + 18); g.stroke(); }
-    if (n >= 3) { line(best.h, 2.2, '#f8843f', 14); const [u, v] = to(2.3 * Math.cos(best.h), 2.3 * Math.sin(best.h)); g.fillStyle = '#f8843f'; g.font = 'bold 34px sans-serif'; g.fillText('cap choisi', u + 20, v); }
-  };
-  stopAll();
-  if (n === 1) loop(t => { frame(Math.floor(t / 22)); return t < 72 * 22 + 50; });
-  else frame(n === 0 ? 0 : heads.length);
+/* dim the code except the lines the current card talks about */
+function showLines(s, n) {
+  const pre = s.querySelector('pre'), card = s.querySelector(`[data-step="${n}"]`);
+  pre.classList.toggle('focus', !!card);
+  const hot = card ? card.dataset.lines.split(',').map(Number) : [];
+  [...pre.children].forEach((d, i) => d.classList.toggle('hot', hot.includes(i + 1)));
 }
 
 /* ---------------------------------------------------------------- per slide */
@@ -722,13 +730,8 @@ const hooks = {
       return t < 2000; });
   } },
   detect: { step: drawDetect },
-  nav:    { step: drawNav },
-  code: { step: (s, n) => {
-    const pre = s.querySelector('pre'), card = s.querySelector(`[data-step="${n}"]`);
-    pre.classList.toggle('focus', !!card);
-    const hot = card ? card.dataset.lines.split(',').map(Number) : [];
-    [...pre.children].forEach((d, i) => d.classList.toggle('hot', hot.includes(i + 1)));
-  } },
+  code: { step: showLines },
+  code2: { step: showLines },
   demo: { enter: s => { const i = s.querySelector('[data-gif]'); const src = i.src; i.src = ''; i.src = src; } },
   route: { enter: s => {
     const line = s.querySelector('polyline'), marks = s.querySelector('.marks'), bot = s.querySelector('.bot');
