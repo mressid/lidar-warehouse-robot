@@ -110,6 +110,19 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard
 | `slam` | `false` (default), `true` | Build a map while driving, and show it in RViz |
 | `rviz` | same as `slam`, `true`, `false` | Open the map view |
 
+### Change the speed while it runs
+
+The robot's top forward speed is 0.4 m/s. Change it from a second terminal:
+
+```bash
+source /opt/ros/lyrical/setup.bash
+ros2 topic pub --once /max_speed std_msgs/msg/Float32 "{data: 0.7}"
+```
+
+Values are kept between 0.1 and 1.0 m/s ([limits](ros2_ws/src/lidar_bot/src/speed.h)). Only the
+robot changes, not the workers, the walls or the simulation clock. The robot still slows down near
+obstacles and in turns. This works in every mode except `manual`, and a restart goes back to 0.4.
+
 ### The game
 
 ```bash
@@ -366,6 +379,7 @@ ros2_ws/
     src/traffic.c              moves the workers and the cart
     src/explorer.c             explores with the SLAM map; drives in the game
     src/game.c                 the game: points, moving walls and people, score
+    src/speed.h                the /max_speed topic and its limits
     launch/sim.launch.py       starts everything
     config/bridge.yaml         Gazebo <-> ROS topics
     config/slam.yaml           slam_toolbox settings
