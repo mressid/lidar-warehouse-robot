@@ -107,8 +107,8 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard
 | `mode` | `seek` (default), `explore`, `game`, `wander`, `manual` | Drive to objects, map the whole warehouse, play the game, only avoid obstacles, or drive it yourself |
 | `moving` | `true` (default), `false` | Move the workers and the cart |
 | `headless` | `false` (default), `true` | Run without the Gazebo window |
-| `slam` | `false` (default), `true` | Build a map while driving, and show it in RViz |
-| `rviz` | same as `slam`, `true`, `false` | Open the map view |
+| `slam` | `true` in `seek`, `explore` and `game`, otherwise `false` | Build a map while driving, and correct the robot's position with it |
+| `rviz` | same as `slam`, but `false` in `seek` | Open the map view |
 
 ### Change the speed while it runs
 
@@ -155,7 +155,7 @@ alone was 3 m off on average, SLAM 3 cm.
 ### Map the warehouse (SLAM)
 
 ```bash
-ros2 launch lidar_bot sim.launch.py slam:=true
+ros2 launch lidar_bot sim.launch.py rviz:=true
 ```
 
 [`slam_toolbox`](https://github.com/SteveMacenski/slam_toolbox) builds the map and corrects the
@@ -201,6 +201,7 @@ flowchart LR
     T -- worker and cart velocities --> B
     B -- /lidar/scan, /tf --> M[slam_toolbox]
     M -- /map, map to odom --> E[explorer]
+    M -- map to odom --> S
     M -- /map --> R[RViz]
     E -- /cmd_vel --> B
     J[game] -- /game/goal --> E
@@ -209,12 +210,18 @@ flowchart LR
 
 Only one node drives the robot at a time: `object_seeker`, `explorer`, `obstacle_avoider` or you.
 
-`object_seeker` does four things on every scan:
+`object_seeker` does five things:
 
 1. **Detect** - group neighbouring points and keep small groups with open space around them.
 2. **Track** - remember where each one is and ignore those that move.
-3. **Steer** - take the free heading closest to the target.
-4. **Explore** - with no target in view, head for places not visited yet.
+3. **Plan** - find a route around the obstacles with A*, on a grid redrawn by every scan.
+4. **Move** - follow it with DWA (Dynamic Window Approach): imagine many motions, throw away those
+   where the robot's real outline, rear corners included, would touch something, take the best.
+5. **Explore** - with no target in view, head for places not visited yet.
+
+If it stays in one place too long, it moves to open space and plans again. An object it could not
+reach is tried again a minute later. SLAM corrects its position: after a bump the wheels slip, and
+wheel odometry alone would stay wrong from then on.
 
 `explorer` works on the SLAM map. Once per second it looks for the nearest *frontier* (free floor
 next to unknown floor) with a breadth-first search, keeping 0.35 m from obstacles, then follows the
@@ -262,51 +269,36 @@ simulator's exact positions and keeps the score.
     }
 ```
 
-### Measuring free space in a direction
+### Finding the route (A*)
 
-[`src/object_seeker.c`](ros2_ws/src/lidar_bot/src/object_seeker.c)
+[`src/navigator.h`](ros2_ws/src/lidar_bot/src/navigator.h)
 
 ```c
-/* How far the robot can go in direction `heading` (robot frame) before it hits something. */
-static float free_distance(float heading, float half_width)
-{
-    float c = cosf(heading), s = sinf(heading), nearest = 8.0f;
-    for (int i = 0; i < beams; i++) {
-        if (!valid[i])
-            continue;
-        float x = c * hit[i].x + s * hit[i].y;
-        float y = -s * hit[i].x + c * hit[i].y;
-        if (x > 0.0f && x < nearest && fabsf(y) < half_width)
-            nearest = x;
-    }
-    return nearest;
-}
+                /* a step costs its length, and up to four times more close to obstacles */
+                float tight = (NAV_COMFORT - nav_room[next]) / (NAV_COMFORT - NAV_BLOCKED);
+                float cost = nav_cost[c] + NAV_CELL * (dx && dy ? 1.4142f : 1.0f) * (1 + 3 * tight);
+                if (cost >= nav_cost[next])
+                    continue;
+                nav_cost[next] = cost;
+                nav_from[next] = c;
+
+                /* A*: look first where the way so far plus the straight line left is shortest */
+                nav_push(cost + (goal ? fmaxf(dist(nav_centre(next), *goal) - reach, 0) : 0), next);
 ```
 
-### Choosing the heading
+### Choosing the motion (DWA)
 
-[`src/object_seeker.c`](ros2_ws/src/lidar_bot/src/object_seeker.c)
+[`src/navigator.h`](ros2_ws/src/lidar_bot/src/navigator.h)
 
 ```c
-    for (int attempt = 0; attempt < 2 && !found; attempt++) {
-        width = attempt ? TIGHT_HALF_WIDTH : HALF_WIDTH;
-        for (int deg = -180; deg < 180; deg += 5) {
-            float h = (float)deg * PI / 180.0f;
-            if (free_distance(h, width) < need)
-                continue;
-            float cost = fabsf(wrap(h - goal)) + 0.3f * fabsf(wrap(h - previous));
-            if (cost < best_cost) {
-                best_cost = cost;
-                heading = h;
-                found = true;
-            }
-        }
-    }
-    if (!found) { /* boxed in */
-        backup_until = now + 1.5;
-        return;
-    }
-    last_heading = wrap(robot_yaw + heading);
+            /* Lower is better: ends near the carrot and facing it, with some air around, not
+             * in reverse, and not changing its mind all the time. */
+            float left = dist(at, *carrot);
+            float facing = fabsf(wrap(atan2f(carrot->y - at.y, carrot->x - at.x) - yaw));
+            facing *= fminf(left / 0.4f, 1.0f); /* on top of the carrot, "facing it" means nothing */
+            float cost = left + 0.4f * facing +
+                         0.6f * fmaxf(NAV_AIR - air, 0.0f) / NAV_AIR + (i < 0 ? 0.15f : 0.0f) +
+                         0.06f * fabsf(want.turn - current.turn);
 ```
 
 ### Finding where to explore
@@ -375,6 +367,7 @@ ros2_ws/
   build.sh                     build the workspace
   src/lidar_bot/
     src/object_seeker.c        find objects, drive to them, avoid obstacles
+    src/navigator.h            finds routes (A*) and safe motions (DWA)
     src/obstacle_avoider.c     simple wander mode
     src/traffic.c              moves the workers and the cart
     src/explorer.c             explores with the SLAM map; drives in the game
