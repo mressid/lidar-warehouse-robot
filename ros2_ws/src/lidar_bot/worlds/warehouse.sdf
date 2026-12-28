@@ -968,7 +968,7 @@
       
       <pose>-4.5 1.0 0 0 0 0.0</pose>
       <link name="link">
-        <gravity>true</gravity><inertial><pose>0 0 0.3 0 0 0</pose><mass>40.0</mass><inertia><ixx>4</ixx><iyy>4</iyy><izz>1</izz></inertia></inertial>
+        <gravity>true</gravity><inertial><pose>0 0 0.3 0 0 0</pose><mass>40.0</mass><inertia><ixx>100000</ixx><iyy>100000</iyy><izz>1</izz></inertia></inertial>
         <collision name="c1"><pose>0.000 0.000 0.820 0 0 0</pose><geometry><cylinder><radius>0.22</radius><length>1.6</length></cylinder></geometry></collision>
         <visual name="v2"><pose>0.000 -0.100 0.420 0 0 0</pose><geometry><cylinder><radius>0.08</radius><length>0.8</length></cylinder></geometry><material><ambient>0.08 0.10 0.22 1</ambient><diffuse>0.08 0.10 0.22 1</diffuse><specular>0.1 0.1 0.1 1</specular></material></visual>
         <visual name="v3"><pose>0.000 0.100 0.420 0 0 0</pose><geometry><cylinder><radius>0.08</radius><length>0.8</length></cylinder></geometry><material><ambient>0.08 0.10 0.22 1</ambient><diffuse>0.08 0.10 0.22 1</diffuse><specular>0.1 0.1 0.1 1</specular></material></visual>
@@ -990,7 +990,7 @@
       
       <pose>-5.0 3.4 0 0 0 0.0</pose>
       <link name="link">
-        <gravity>true</gravity><inertial><pose>0 0 0.3 0 0 0</pose><mass>40.0</mass><inertia><ixx>4</ixx><iyy>4</iyy><izz>1</izz></inertia></inertial>
+        <gravity>true</gravity><inertial><pose>0 0 0.3 0 0 0</pose><mass>40.0</mass><inertia><ixx>100000</ixx><iyy>100000</iyy><izz>1</izz></inertia></inertial>
         <collision name="c1"><pose>0.000 0.000 0.820 0 0 0</pose><geometry><cylinder><radius>0.22</radius><length>1.6</length></cylinder></geometry></collision>
         <visual name="v2"><pose>0.000 -0.100 0.420 0 0 0</pose><geometry><cylinder><radius>0.08</radius><length>0.8</length></cylinder></geometry><material><ambient>0.08 0.10 0.22 1</ambient><diffuse>0.08 0.10 0.22 1</diffuse><specular>0.1 0.1 0.1 1</specular></material></visual>
         <visual name="v3"><pose>0.000 0.100 0.420 0 0 0</pose><geometry><cylinder><radius>0.08</radius><length>0.8</length></cylinder></geometry><material><ambient>0.08 0.10 0.22 1</ambient><diffuse>0.08 0.10 0.22 1</diffuse><specular>0.1 0.1 0.1 1</specular></material></visual>
@@ -1012,7 +1012,7 @@
       
       <pose>4.5 -1.0 0 0 0 0.0</pose>
       <link name="link">
-        <gravity>true</gravity><inertial><pose>0 0 0.3 0 0 0</pose><mass>40.0</mass><inertia><ixx>4</ixx><iyy>4</iyy><izz>1</izz></inertia></inertial>
+        <gravity>true</gravity><inertial><pose>0 0 0.3 0 0 0</pose><mass>40.0</mass><inertia><ixx>100000</ixx><iyy>100000</iyy><izz>1</izz></inertia></inertial>
         <collision name="c1"><pose>0.000 0.000 0.300 0 0 0</pose><geometry><box><size>0.800 0.550 0.500</size></box></geometry></collision>
         <visual name="v2"><pose>0.000 0.000 0.200 0 0 0</pose><geometry><box><size>0.800 0.550 0.060</size></box></geometry><material><ambient>0.10 0.45 0.85 1</ambient><diffuse>0.10 0.45 0.85 1</diffuse><specular>0.1 0.1 0.1 1</specular></material></visual>
         <visual name="v3"><pose>-0.300 -0.230 0.090 1.5708 0 0</pose><geometry><cylinder><radius>0.08</radius><length>0.05</length></cylinder></geometry><material><ambient>0.04 0.04 0.04 1</ambient><diffuse>0.04 0.04 0.04 1</diffuse><specular>0.1 0.1 0.1 1</specular></material></visual>

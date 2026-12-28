@@ -160,8 +160,11 @@ def mover(name, x, y, kind):
     """A worker or a cart. The C node `traffic` drives these."""
     m = Model(name, x, y, static=False)
     mass = 40.0
+    # Huge ixx and iyy: a bump must never tip it over. Its velocity follows its own axes, so once
+    # tipped, "forward" would lead into the air or the floor.
     m.extra = ('<gravity>true</gravity><inertial><pose>0 0 0.3 0 0 0</pose>'
-               f'<mass>{mass}</mass><inertia><ixx>4</ixx><iyy>4</iyy><izz>1</izz></inertia></inertial>')
+               f'<mass>{mass}</mass><inertia><ixx>100000</ixx><iyy>100000</iyy><izz>1</izz></inertia>'
+               '</inertial>')
     if kind == 'worker':
         vest = (1.0, 0.55, 0.0) if name.endswith('1') else (0.55, 0.95, 0.05)
         m.add(cylinder(0.22, 1.6), 0, 0, 0.82, collide=True)

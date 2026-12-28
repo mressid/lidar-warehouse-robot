@@ -4,7 +4,8 @@
   <model name="wall">
     <link name="link">
       <gravity>false</gravity>
-      <inertial><pose>0 0 0.3 0 0 0</pose><mass>100</mass><inertia><ixx>10</ixx><iyy>10</iyy><izz>10</izz></inertia></inertial>
+      <!-- huge ixx and iyy: a bump must never tip it over, or "forward" would lead into the air -->
+      <inertial><pose>0 0 0.3 0 0 0</pose><mass>100</mass><inertia><ixx>100000</ixx><iyy>100000</iyy><izz>10</izz></inertia></inertial>
       <collision name="body"><pose>0 0 0.32 0 0 0</pose><geometry><box><size>0.15 1.4 0.6</size></box></geometry></collision>
       <visual name="body"><pose>0 0 0.32 0 0 0</pose><geometry><box><size>0.15 1.4 0.6</size></box></geometry><material><ambient>0.85 0.12 0.10 1</ambient><diffuse>0.85 0.12 0.10 1</diffuse></material></visual>
       <visual name="stripe_0"><pose>0 -0.5 0.32 0 0 0</pose><geometry><box><size>0.155 0.14 0.605</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse></material></visual>

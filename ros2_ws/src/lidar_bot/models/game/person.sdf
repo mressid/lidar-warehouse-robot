@@ -4,7 +4,8 @@
   <model name="person">
     <link name="link">
       <gravity>false</gravity>
-      <inertial><pose>0 0 0.3 0 0 0</pose><mass>60</mass><inertia><ixx>10</ixx><iyy>10</iyy><izz>10</izz></inertia></inertial>
+      <!-- huge ixx and iyy: a bump must never tip it over, or "forward" would lead into the air -->
+      <inertial><pose>0 0 0.3 0 0 0</pose><mass>60</mass><inertia><ixx>100000</ixx><iyy>100000</iyy><izz>10</izz></inertia></inertial>
       <collision name="body"><pose>0 0 0.82 0 0 0</pose><geometry><cylinder><radius>0.22</radius><length>1.6</length></cylinder></geometry></collision>
       <visual name="leg_l"><pose>0 0.1 0.42 0 0 0</pose><geometry><cylinder><radius>0.08</radius><length>0.8</length></cylinder></geometry><material><ambient>0.08 0.10 0.22 1</ambient><diffuse>0.08 0.10 0.22 1</diffuse></material></visual>
       <visual name="leg_r"><pose>0 -0.1 0.42 0 0 0</pose><geometry><cylinder><radius>0.08</radius><length>0.8</length></cylinder></geometry><material><ambient>0.08 0.10 0.22 1</ambient><diffuse>0.08 0.10 0.22 1</diffuse></material></visual>
