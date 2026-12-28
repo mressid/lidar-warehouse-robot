@@ -71,11 +71,10 @@ gz topic -t /gui/track -m gz.msgs.CameraTrack -p 'track_mode: FOLLOW, follow_tar
 gz topic -t /gui/track -m gz.msgs.CameraTrack -p 'track_mode: FOLLOW, follow_target: {name: "lidar_bot"}, follow_offset: {x: -3.0, z: 2.5}, follow_pgain: 0.2'   # farther and higher
 ```
 
-To get the free camera back, run **both** lines in this order (`NONE` alone leaves it following):
+To get the free camera back, follow something that does not exist:
 
 ```bash
 gz topic -t /gui/track -m gz.msgs.CameraTrack -p 'track_mode: FOLLOW, follow_target: {name: "none"}'
-gz topic -t /gui/track -m gz.msgs.CameraTrack -p 'track_mode: NONE'
 ```
 
 `x` is the distance behind the robot (negative) and `z` the height, in metres.
