@@ -10,3 +10,7 @@ __pycache__/
 
 # presentation figures, kept locally
 presentation/data.json
+
+# VS Code settings and its CMake build folder
+.vscode/
+/build/
