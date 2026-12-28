@@ -28,7 +28,9 @@ add_executable(object_seeker src/object_seeker.c)
 target_compile_definitions(object_seeker PRIVATE _GNU_SOURCE)
 target_link_libraries(object_seeker
   rclc::rclc ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} ${sensor_msgs_TARGETS}
-  ${std_msgs_TARGETS} m)
+  ${std_msgs_TARGETS} ${tf2_msgs_TARGETS} m)
+# its planning must keep up with ten scans per second
+target_compile_options(object_seeker PRIVATE -O2)
 
 add_executable(explorer src/explorer.c)
 target_compile_definitions(explorer PRIVATE _GNU_SOURCE)
