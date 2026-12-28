@@ -11,9 +11,11 @@
 #define JUDGE_DISTANCE 1.6f  /* m */
 
 /* driving */
-#define MAX_SPEED 0.4f       /* m/s */
 #define MAX_TURN 0.9f        /* rad/s */
-#define HALF_WIDTH 0.32f     /* half width of the path that must be free, m */
-#define TIGHT_HALF_WIDTH 0.27f
 #define ARRIVE_DISTANCE 0.65f /* from the LiDAR to the object's surface, m */
+#define TARGET_REACH 0.8f     /* the route ends this close to the object, then drive straight, m */
 #define GIVE_UP_TIME 20.0     /* without getting closer, s */
+#define TARGET_TIME 90.0      /* longest time for one object, s */
+#define RETRY_TIME 60.0       /* try an object that was given up again after this, s */
+#define STUCK_TIME 2.5        /* neither moving nor turning for this long means stuck, s */
+#define SPIN_TIME 8.0         /* and so does turning on the spot for this long, s */

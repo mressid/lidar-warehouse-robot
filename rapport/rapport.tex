@@ -121,10 +121,11 @@ minutes de temps simulé, le robot a parcouru 148~m sans aucun contact et a sign
 atteints, tous situés sur des éléments fixes réels du décor. Le robot sait aussi construire la
 carte de l'entrepôt par SLAM, avec une erreur de position moyenne de 2~cm sur 70~m, l'explorer
 de façon autonome, et jouer à un jeu où il collecte des points en évitant des murs mobiles et des
-piétons.
+piétons. Pour rejoindre un objet, il calcule sa route avec l'algorithme A* et la suit avec la méthode
+de la fenêtre dynamique (DWA).
 
 \medskip\noindent\textbf{Mots-clés :} robotique mobile, ROS~2, Gazebo, LiDAR, évitement
-d'obstacles, SLAM, cartographie, exploration, langage C, rclc, simulation.
+d'obstacles, A*, DWA, SLAM, cartographie, exploration, langage C, rclc, simulation.
 
 \bigskip
 \noindent{\Large\bfseries\color{iset} Abstract}\par\medskip
@@ -284,7 +285,8 @@ Nous avons procédé par itérations courtes, chacune terminée par un essai en 
   \item entrepôt détaillé avec obstacles mobiles ;
   \item recherche et approche des objets ;
   \item mesures, correction des défauts et documentation ;
-  \item cartographie par SLAM, exploration autonome et mode jeu.
+  \item cartographie par SLAM, exploration autonome et mode jeu ;
+  \item planification des trajets par A* et DWA, après l'analyse des blocages observés.
 \end{enumerate}
 
 \section{Conclusion}
@@ -503,7 +505,7 @@ figure~\ref{fig:algo}.
   \node[test,below=of c] (d) {Objet confirmé\\non visité ?};
   \node[bloc,below left=9mm and -12mm of d,minimum width=4.6cm] (e) {Aller vers l'objet};
   \node[bloc,below right=9mm and -12mm of d,minimum width=4.6cm] (f) {Explorer};
-  \node[bloc,below=24mm of d] (g) {Choix d'un cap libre et publication sur /cmd\_vel};
+  \node[bloc,below=24mm of d] (g) {Route (A*), mouvement sûr (DWA)\\et publication sur /cmd\_vel};
   \draw[fleche] (a) -- (b);
   \draw[fleche] (b) -- (c);
   \draw[fleche] (c) -- (d);
@@ -528,12 +530,84 @@ Un groupe est considéré comme un objet s'il vérifie toutes les conditions sui
 \end{itemize}
 
 \subsection{Suivi et filtrage des éléments mobiles}
-Chaque objet est mémorisé dans le repère de l'odométrie. Si sa vitesse apparente, mesurée sur
+Chaque objet est mémorisé dans le repère de la carte. Si sa vitesse apparente, mesurée sur
 1,5~s, dépasse 0,22~m/s, il est marqué \emph{mobile} et ignoré. Il n'est \emph{confirmé} qu'après
 2~s d'immobilité, observée à plus de 1,6~m. Cette dernière condition est nécessaire, car les
 ouvriers s'arrêtent à l'approche du robot et ressemblent alors à des objets fixes.
 
-\subsection{Navigation et évitement}
+\subsection{Planification de la route : A*}
+\label{sec:astar}
+Le robot dessine d'abord une grille de cellules de 10~cm. À chaque balayage, les cellules traversées
+par un rayon sont libérées et celles où il s'arrête sont occupées : un ouvrier qui s'est déplacé est
+donc effacé dès que le LiDAR revoit cet endroit.
+
+L'algorithme A* \cite{astar} cherche ensuite la route la moins coûteuse. Il part de la cellule du
+robot et examine à chaque étape la cellule $n$ la plus prometteuse, celle qui minimise
+\begin{equation}
+  f(n) = g(n) + h(n),
+\end{equation}
+où $g(n)$ est le coût du chemin déjà parcouru et $h(n)$ la distance en ligne droite qui reste jusqu'à
+l'objet. Le terme $h$ oriente la recherche vers le but, au lieu de l'étendre dans toutes les
+directions. Comme il ne dépasse jamais le coût réel, la route trouvée est la moins coûteuse sur la
+grille. La recherche s'arrête à 0,8~m de l'objet ; le robot termine en ligne droite.
+
+Le coût d'un pas de longueur $\ell$ dépend de la distance $d$ à l'obstacle le plus proche :
+\begin{equation}
+  c = \ell\,(1 + 3\,\tau), \qquad \tau = \frac{0{,}70 - d}{0{,}70 - 0{,}35},
+  \qquad \tau = 0 \text{ si } d \ge 0{,}70\text{ m}.
+\end{equation}
+Un pas près d'un obstacle coûte donc jusqu'à quatre fois plus, et les cellules à moins de 0,35~m sont
+interdites, sauf autour du robot pour qu'il puisse se dégager. Le robot préfère ainsi un léger détour
+à un passage étroit (figure~\ref{fig:astar}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\textwidth]{astar.png}
+\caption{Route de 11,6~m calculée par le programme sur la grille construite par le robot. Au centre,
+les taches sont des traces laissées par les ouvriers et le chariot}
+\label{fig:astar}
+\end{figure}
+
+La route est conservée tant qu'elle reste libre, que le robot ne s'en écarte pas et que l'objet ne
+change pas de place. Sans cette règle, il hésiterait entre deux routes équivalentes.
+
+\subsection{Choix du mouvement : fenêtre dynamique (DWA)}
+\label{sec:dwa}
+La route indique où aller, mais pas comment y aller sans rien toucher. Dix fois par seconde, la
+méthode de la fenêtre dynamique \cite{dwa} vise un point de la route situé environ 1~m devant, puis :
+\begin{enumerate}
+  \item imagine 136 mouvements (8 vitesses $\times$ 17 vitesses de rotation) pendant 1,5~s, en
+        respectant les accélérations du robot ;
+  \item rejette ceux où le contour réel du robot passerait à moins de 6~cm d'un point du LiDAR ;
+  \item retient, parmi les autres, celui de plus faible coût.
+\end{enumerate}
+Ce coût est la somme de cinq termes :
+\begin{equation}
+  J = d_{\text{point}} + 0{,}4\,\Delta\theta + 0{,}6\,p_{\text{air}} + p_{\text{recul}}
+      + 0{,}06\,|\omega - \omega_{\text{actuel}}|,
+\end{equation}
+soit la distance finale au point visé, l'écart d'orientation, une pénalité s'il reste moins de 25~cm
+d'air autour du robot, une pénalité de 0,15 en marche arrière et une pénalité pour les changements
+brusques de rotation. La figure~\ref{fig:dwa} montre une décision.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\textwidth]{dwa.png}
+\caption{Les 136 mouvements imaginés à un instant donné : 43 sont rejetés, car trop proches du fût}
+\label{fig:dwa}
+\end{figure}
+
+Le contour tient compte des coins arrière, situés plus loin du centre de rotation que l'avant : ce
+sont eux qui heurtaient les rayonnages quand le robot tournait sur place.
+
+\paragraph{Sortie de blocage.} Si le robot reste trop longtemps au même endroit, il choisit pendant
+3~s le mouvement sûr qui l'éloigne le plus vers un espace ouvert, puis calcule une nouvelle route. Un
+objet inaccessible est abandonné, puis essayé de nouveau après une minute.
+
+\subsection{Évitement par cap libre}
+\label{sec:cap}
+Cette méthode plus simple était celle de la première version de la recherche d'objets. Elle reste
+utilisée par le nœud \texttt{explorer}, pour l'exploration et le jeu.
 Pour un cap candidat $h$, les points sont exprimés dans un repère orienté selon $h$, puis la
 distance libre est calculée sur un couloir de demi-largeur $w$ :
 \begin{equation}
@@ -544,14 +618,14 @@ minimise le coût
 \begin{equation}
   J(h) = |h - h_{\text{but}}| + 0{,}3\,|h - h_{\text{préc}}|,
 \end{equation}
-où $h_{\text{but}}$ est la direction de l'objet et $h_{\text{préc}}$ le cap précédent ; le second
+où $h_{\text{but}}$ est la direction du but et $h_{\text{préc}}$ le cap précédent ; le second
 terme limite les oscillations. Ce principe est proche des méthodes par histogramme de directions
 libres \cite{vfh}. La demi-largeur vaut 0,32~m, réduite à 0,27~m dans les passages étroits. Si
 aucun cap ne convient, le robot recule.
 
 \subsection{Exploration et états}
-Sans objet à rejoindre, le robot privilégie les directions ouvertes et les zones peu visitées,
-mémorisées sur une grille de cellules de 1~m. La figure~\ref{fig:etats} résume les trois états.
+Sans objet à rejoindre, le robot choisit une zone peu visitée et peu coûteuse à atteindre. Les
+visites sont comptées sur une grille de cellules de 1~m, et le même calcul de route sert à s'y rendre. La figure~\ref{fig:etats} résume les trois états.
 
 \begin{figure}[H]
 \centering
@@ -609,8 +683,8 @@ par seconde, le nœud \texttt{explorer} :
   \item parcourt la carte en largeur à partir du robot, ce qui classe les cellules accessibles de
         la plus proche à la plus lointaine ;
   \item choisit la première frontière d'au moins 12 cellules et reconstruit le chemin ;
-  \item suit ce chemin en visant un point situé 0,8~m devant, avec le même évitement par LiDAR que
-        dans la recherche d'objets.
+  \item suit ce chemin en visant un point situé 0,8~m devant, avec l'évitement par cap libre
+        (section~\ref{sec:cap}).
 \end{enumerate}
 Une frontière dont le robot ne parvient pas à s'approcher pendant 15~s est abandonnée. La carte est
 déclarée complète lorsqu'il ne reste plus de frontière accessible. La figure~\ref{fig:front} montre
@@ -673,7 +747,8 @@ Gestion de versions    & Git, GitHub\\
 ros2_ws/
   build.sh                     construction de l'espace de travail
   src/lidar_bot/
-    src/object_seeker.c        recherche d'objets et evitement
+    src/object_seeker.c        recherche d'objets
+    src/navigator.h            route (A*) et mouvement sur (DWA)
     src/obstacle_avoider.c     mode evitement seul
     src/traffic.c              mouvement des ouvriers et du chariot
     src/explorer.c             exploration de la carte, conduite dans le jeu
@@ -708,7 +783,45 @@ envoie une vitesse nulle et libère ses ressources.
 \lstinputlisting[language=C,caption={Critères de largeur et de visibilité complète},label={lst:det}]{code/detection.c}
 \lstinputlisting[language=C,caption={Distinction entre objets fixes et mobiles},label={lst:suivi}]{code/suivi.c}
 
-\section{Navigation et évitement}
+\section{Planification de la route}
+Les sections suivantes expliquent le code du fichier \texttt{navigator.h}. La fonction
+\texttt{nav\_search()} réalise l'algorithme A* (section~\ref{sec:astar}). Le cœur de sa boucle,
+l'extrait~\ref{lst:astar}, traite chacune des huit voisines (\texttt{next}) de la cellule examinée
+(\texttt{c}).
+\lstinputlisting[language=C,caption={A* : examen d'une cellule voisine},label={lst:astar},basicstyle=\ttfamily\scriptsize]{code/astar.c}
+\begin{itemize}
+  \item \textbf{Lignes 1 et 2 :} \texttt{nav\_room} contient la distance à l'obstacle le plus proche.
+        Une cellule trop proche est ignorée, sauf autour du robot (\texttt{NAV\_ESCAPE}, 0,5~m).
+  \item \textbf{Lignes 5 et 6 :} \texttt{tight} est le terme $\tau$ et \texttt{cost} le nouveau
+        $g(n)$. Un pas en diagonale est plus long d'un facteur $\sqrt{2}$.
+  \item \textbf{Lignes 7 à 10 :} si ce chemin n'est pas meilleur que le précédent, il est abandonné ;
+        sinon, \texttt{nav\_from} retient la cellule d'où l'on vient.
+  \item \textbf{Ligne 13 :} la cellule rejoint la liste d'attente avec la priorité $f = g + h$. Cette
+        liste est un tas binaire : la cellule la plus prometteuse en sort toujours la première.
+\end{itemize}
+Une fois l'objet atteint, \texttt{nav\_take\_path()} remonte les \texttt{nav\_from} jusqu'au robot, ce
+qui donne la route.
+
+\section{Choix du mouvement}
+La fonction \texttt{nav\_choose()} réalise la méthode DWA (section~\ref{sec:dwa}).
+L'extrait~\ref{lst:dwa} est exécuté pour chacun des 136 mouvements (\texttt{want}).
+\lstinputlisting[language=C,caption={DWA : simulation et coût d'un mouvement},label={lst:dwa},basicstyle=\ttfamily\scriptsize]{code/dwa.c}
+\begin{itemize}
+  \item \textbf{Lignes 4 à 11 :} le mouvement est simulé par pas de 0,15~s. Les vitesses se
+        rapprochent de la consigne sans dépasser l'accélération possible, puis la position avance.
+  \item \textbf{Lignes 12 et 13 :} \texttt{air} est la plus petite distance rencontrée. Sous la limite,
+        le mouvement est rejeté.
+  \item \textbf{Lignes 17 à 22 :} calcul du coût $J$. L'écart d'orientation est réduit à l'approche du
+        point visé, où il n'a plus de sens.
+\end{itemize}
+
+L'extrait~\ref{lst:contour} mesure la distance entre le contour et les points du LiDAR. Chaque point
+est exprimé dans le repère du robot déplacé ; \texttt{dx} et \texttt{dy} sont ses distances au
+rectangle, nulles s'il est à l'intérieur.
+\lstinputlisting[language=C,caption={Distance entre le contour du robot et les obstacles},label={lst:contour}]{code/contour.c}
+
+\section{Évitement par cap libre}
+Ces deux fonctions sont celles de l'exploration et du jeu (section~\ref{sec:cap}).
 \lstinputlisting[language=C,caption={Calcul de la distance libre dans une direction},label={lst:libre}]{code/espace_libre.c}
 \lstinputlisting[language=C,caption={Choix du cap et commande de vitesse},label={lst:cap}]{code/direction.c}
 
@@ -733,8 +846,8 @@ consignes de vitesse.
 
 \section{Lancement}
 Un seul fichier de lancement démarre le simulateur, le pont et les nœuds
-(extrait~\ref{lst:launch}). L'argument \texttt{mode} choisit le comportement et \texttt{slam:=true}
-ajoute la cartographie.
+(extrait~\ref{lst:launch}). L'argument \texttt{mode} choisit le comportement. Le SLAM est actif
+par défaut en recherche, en exploration et dans le jeu ; \texttt{rviz:=true} affiche la carte.
 \lstinputlisting[language=Python,caption={Extrait du fichier de lancement},label={lst:launch}]{code/launch.py}
 
 \section{Conclusion}
@@ -747,6 +860,9 @@ L'ensemble des fonctions prévues est implémenté. Il reste à évaluer le comp
 Ce chapitre présente le protocole d'essai, les mesures obtenues et les problèmes résolus.
 
 \section{Protocole d'évaluation}
+Sauf dans la section~\ref{sec:compare}, les essais de recherche d'objets ont été réalisés avec la
+première version du robot, qui évitait les obstacles par cap libre (section~\ref{sec:cap}).
+
 La position exacte fournie par le simulateur sert de référence. Elle n'est pas utilisée par le
 programme de recherche, qui ne reçoit que le LiDAR et l'odométrie. Nous avons mesuré :
 \begin{itemize}
@@ -860,6 +976,39 @@ Chaque position signalée se trouve à moins de 0,2~m d'un élément fixe réel.
 concernent des objets (poteaux, piles, fûts). Les quatre autres sont des extrémités de
 rayonnage : vues de face par un LiDAR 2D, elles ont la forme d'une caisse isolée.
 
+\section{Apport de la planification}
+\label{sec:compare}
+Lors d'un nouvel essai, la première version s'est mise à tourner sur elle-même et à «~oublier~» les
+objets. L'enregistrement a montré la cause : en tournant sur place, le robot a touché un élément du
+décor, les roues ont glissé et le cap estimé s'est trompé d'environ $50^{\circ}$. L'erreur de position a
+ensuite atteint 5 à 7~m, et le robot cherchait des objets là où ils n'étaient pas.
+
+Nous avons comparé les deux versions sur douze essais de 300~s chacune : six à 0,4~m/s et six à
+0,8~m/s, avec les mêmes tirages aléatoires (tableau~\ref{tab:compare}). Ces essais utilisent un
+simulateur simplifié qui exécute le vrai programme. Pour la nouvelle version, la position y est
+supposée corrigée par le SLAM.
+
+\begin{table}[H]
+\centering
+\caption{Évitement par cap libre et planification A* + DWA, sur douze essais}
+\label{tab:compare}
+\begin{tabular}{@{}l c c@{}}
+\toprule
+\textbf{Indicateur} & \textbf{Cap libre} & \textbf{A* + DWA}\\
+\midrule
+Essais avec au moins un contact       & 6 sur 12 & 0 sur 12\\
+Essais bloqués plus de deux minutes   & 3 sur 12 & 0 sur 12\\
+Plus longue immobilité                & 205 s    & 7,3 s\\
+Objets différents atteints, moyenne   & 7,8      & 7,5\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Le nombre d'objets atteints reste comparable : le gain porte sur la fiabilité, pas sur la rapidité.
+Sous Gazebo, un essai de 320~s et 97~m avec la nouvelle version et le SLAM a donné une erreur de
+position de 4~cm en moyenne et de 10~cm au maximum, sans immobilité de plus de 8~s. De brefs
+glissements des roues ont encore été observés, mais le SLAM les a corrigés.
+
 \section{Résultats de la cartographie}
 Le robot a parcouru 70~m en 270~s en mode recherche, SLAM activé. Nous avons comparé sa position
 estimée à la position exacte du simulateur (tableau~\ref{tab:slam}).
@@ -946,6 +1095,10 @@ Mesures incohérentes & une ancienne simulation tournait encore
   & vérification et arrêt des processus restants\\[2pt]
 Les murs du jeu restent hors de l'entrepôt & requêtes envoyées toutes ensemble et identifiant non
   initialisé dans le message & envoi une par une et identifiant mis à zéro\\[2pt]
+Le robot tourne sur lui-même et oublie les objets & coins arrière heurtant un obstacle, glissement des
+  roues et cap erroné & A* et DWA avec le contour réel du robot, position corrigée par le SLAM\\[2pt]
+Des piétons s'envolent ou s'enfoncent dans le sol & basculés par un choc, ils «~avancent~» vers le haut
+  ou vers le bas & inertie très grande, qui empêche le basculement\\[2pt]
 La carte clignote dans RViz & images affichées avant d'être terminées, sous Wayland
   & variable \texttt{LIBGL\_DRI3\_DISABLE=1} dans le fichier de lancement\\
 \bottomrule
@@ -959,7 +1112,7 @@ La carte clignote dans RViz & images affichées avant d'être terminées, sous W
   \item La distinction des ouvriers s'appuie en partie sur leur comportement simulé.
   \item Les objets visités sont oubliés à l'arrêt du programme.
   \item La carte peut être enregistrée, mais le robot ne sait pas encore la recharger ; la recherche
-        d'objets ne l'utilise pas.
+        d'objets utilise la position corrigée par le SLAM, mais planifie sur sa propre grille.
   \item Les éléments mobiles laissent des traces dans la carte et peuvent la déformer.
   \item En exploration, le robot peut frotter un obstacle en tournant près de lui.
   \item Dans le jeu, le robot réagit à la position des éléments mobiles sans prévoir leur mouvement.
@@ -967,8 +1120,9 @@ La carte clignote dans RViz & images affichées avant d'être terminées, sous W
 \end{itemize}
 
 \section{Conclusion}
-Les essais montrent que le robot détecte, rejoint et contourne les éléments du décor sans contact,
-avec les limites propres à un LiDAR 2D. Le SLAM corrige la dérive de l'odométrie et fournit une
+Les essais montrent que le robot détecte, rejoint et contourne les éléments du décor, avec les
+limites propres à un LiDAR 2D. La planification par A* et DWA a supprimé les blocages observés avec la
+première version. Le SLAM corrige la dérive de l'odométrie et fournit une
 carte exploitable, que le robot sait compléter seul.
 
 % ================================================================ conclusion
@@ -976,8 +1130,8 @@ carte exploitable, que le robot sait compléter seul.
 
 Au cours de ce projet, nous avons construit un entrepôt simulé sous Gazebo, modélisé un robot
 différentiel équipé d'un LiDAR et programmé en C, avec ROS~2, un comportement autonome de
-recherche d'objets et d'évitement d'obstacles. Les essais ont donné un déplacement sans contact
-et des objets correctement localisés. Nous y avons ajouté la cartographie par SLAM, l'exploration
+recherche d'objets et d'évitement d'obstacles. Les essais ont donné des objets correctement
+localisés, et la planification des trajets par A* et DWA a rendu les déplacements plus fiables. Nous y avons ajouté la cartographie par SLAM, l'exploration
 autonome et un mode jeu avec des obstacles mobiles.
 
 Ce travail nous a permis de maîtriser l'architecture de ROS~2, la modélisation au format SDF, le
@@ -1014,6 +1168,13 @@ multi-robot simulator », \emph{IEEE/RSJ IROS}, 2004.
 \bibitem{vfh} J. Borenstein et Y. Koren, « The vector field histogram -- fast obstacle avoidance
 for mobile robots », \emph{IEEE Transactions on Robotics and Automation}, vol.~7,
 n\textsuperscript{o}~3, 1991.
+
+\bibitem{astar} P. Hart, N. Nilsson et B. Raphael, « A formal basis for the heuristic determination of
+minimum cost paths », \emph{IEEE Transactions on Systems Science and Cybernetics}, vol.~4,
+n\textsuperscript{o}~2, 1968.
+
+\bibitem{dwa} D. Fox, W. Burgard et S. Thrun, « The dynamic window approach to collision avoidance »,
+\emph{IEEE Robotics \& Automation Magazine}, vol.~4, n\textsuperscript{o}~1, 1997.
 
 \bibitem{yamauchi} B. Yamauchi, « A frontier-based approach for autonomous exploration »,
 \emph{IEEE International Symposium on Computational Intelligence in Robotics and Automation}, 1997.
@@ -1062,7 +1223,7 @@ ros2 launch lidar_bot sim.launch.py
 
 \section*{Modes de fonctionnement}
 \begin{lstlisting}[language=bash,numbers=none]
-ros2 launch lidar_bot sim.launch.py slam:=true       # recherche + carte
+ros2 launch lidar_bot sim.launch.py rviz:=true       # recherche + carte
 ros2 launch lidar_bot sim.launch.py mode:=explore    # exploration + carte
 ros2 launch lidar_bot sim.launch.py mode:=game       # jeu
 ros2 launch lidar_bot sim.launch.py mode:=wander     # evitement seul
