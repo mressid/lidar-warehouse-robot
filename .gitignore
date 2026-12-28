@@ -4,3 +4,9 @@ ros2_ws/log/
 __pycache__/
 *.pyc
 .~lock.*
+
+# Obsidian editor settings
+.obsidian/
+
+# presentation figures, kept locally
+presentation/data.json
